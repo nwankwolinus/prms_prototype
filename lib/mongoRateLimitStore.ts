@@ -48,6 +48,21 @@ interface DemoWriteCoordinationDocument extends Document {
   expiresAt?: Date;
 }
 
+export type RateLimitDiagnosticCode =
+  | "CLIENT_IP_UNAVAILABLE"
+  | "RATE_LIMIT_STORE_UNAVAILABLE"
+  | "RATE_LIMIT_CONFIGURATION_ERROR";
+
+export class RateLimitConfigurationError extends Error {
+  readonly causeName: string;
+
+  constructor(cause?: unknown) {
+    super("Rate-limit configuration is invalid or unavailable.", { cause });
+    this.name = "RateLimitConfigurationError";
+    this.causeName = cause instanceof Error ? cause.name : "NotProvided";
+  }
+}
+
 export class RateLimitStorageUnavailableError extends Error {
   readonly causeName: string;
 

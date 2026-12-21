@@ -22,7 +22,10 @@ import { createServiceCharge, updateServiceCharge } from "../services/billingSer
 import { deletePatient } from "../services/patientService";
 import { CurrentUser } from "../lib/currentUser";
 import { UserRole } from "../types";
-import { RateLimitStorageUnavailableError } from "../lib/mongoRateLimitStore";
+import {
+  RateLimitConfigurationError,
+  RateLimitStorageUnavailableError,
+} from "../lib/mongoRateLimitStore";
 
 const actor: CurrentUser = {
   userId: "650000000000000000000001",
@@ -198,6 +201,8 @@ test("demo state-changing API requests fail closed when rate limiting is unavail
       return { success: true, limit: 10, remaining: 9, reset: Date.now() + 60_000 };
     },
   });
+  const previousError = console.error;
+  console.error = () => undefined;
   try {
     const response = await proxy(
       new NextRequest("http://localhost/api/patients", {
@@ -207,7 +212,140 @@ test("demo state-changing API requests fail closed when rate limiting is unavail
       })
     );
     assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      message: "Rate-limit enforcement is unavailable.",
+      code: "RATE_LIMIT_STORE_UNAVAILABLE",
+      data: null,
+    });
   } finally {
+    console.error = previousError;
+    restore();
+  }
+});
+
+test("demo-login surfaces distinct safe diagnostic codes without leaking secrets", async () => {
+  const restore = setDemoMode("true");
+  const previousError = console.error;
+  const logged: unknown[][] = [];
+  console.error = (...args: unknown[]) => logged.push(args);
+
+  const demoLoginPost = (headers: Record<string, string>) =>
+    new NextRequest("https://demo.example.test/api/auth/demo-login", {
+      method: "POST",
+      headers: {
+        origin: "https://demo.example.test",
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify({ role: UserRole.ADMIN }),
+    });
+
+  try {
+    // 1. CLIENT_IP_UNAVAILABLE: spoofed x-forwarded-for must not bypass missing Netlify IP in production
+    const previousNodeEnv = process.env.NODE_ENV;
+    const previousAppOrigin = process.env.APP_ORIGIN;
+    const previousNetlify = process.env.NETLIFY;
+    const previousDemoUri = process.env.DEMO_MONGODB_URI;
+    const previousCache = global.mongooseCache;
+    Reflect.set(process.env, "NODE_ENV", "production");
+    process.env.APP_ORIGIN = "https://demo.example.test";
+    process.env.NETLIFY = "true";
+
+    try {
+      const productionProxy = createProxy();
+      const missingIpResponse = await productionProxy(
+        demoLoginPost({ "x-forwarded-for": "198.51.100.77" })
+      );
+      assert.equal(missingIpResponse.status, 503);
+      const missingIpText = await missingIpResponse.text();
+      assert.equal(missingIpText.includes("198.51.100.77"), false);
+      assert.deepEqual(JSON.parse(missingIpText), {
+        success: false,
+        message: "Rate-limit enforcement is unavailable.",
+        code: "CLIENT_IP_UNAVAILABLE",
+        data: null,
+      });
+
+      // 2. RATE_LIMIT_CONFIGURATION_ERROR: missing/misconfigured DEMO_MONGODB_URI with valid Netlify IP
+      global.mongooseCache = { conn: null, promise: null };
+      process.env.DEMO_MONGODB_URI = "mongodb+srv://demo-user:demo-secret@cluster.example.test/wrong_db";
+      const configErrorResponse = await productionProxy(
+        demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" })
+      );
+      assert.equal(configErrorResponse.status, 503);
+      const configErrorText = await configErrorResponse.text();
+      assert.equal(configErrorText.includes("demo-secret"), false);
+      assert.equal(configErrorText.includes("cluster.example.test"), false);
+      assert.equal(configErrorText.includes("wrong_db"), false);
+      assert.equal(configErrorText.includes("198.51.100.24"), false);
+      assert.deepEqual(JSON.parse(configErrorText), {
+        success: false,
+        message: "Rate-limit enforcement is unavailable.",
+        code: "RATE_LIMIT_CONFIGURATION_ERROR",
+        data: null,
+      });
+
+      // 3. RATE_LIMIT_STORE_UNAVAILABLE: storage/connection failure with raw URI in underlying error
+      const storeFailureProxy = createProxy({
+        getClientIp: () => "198.51.100.24",
+        hasTrustedRequestOrigin: () => true,
+        demoResetLocked: async () => {
+          throw new RateLimitStorageUnavailableError(
+            new Error("connect ECONNREFUSED mongodb+srv://user:pass@atlas.example.test/prms_demo")
+          );
+        },
+      });
+      const storeFailureResponse = await storeFailureProxy(
+        demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" })
+      );
+      assert.equal(storeFailureResponse.status, 503);
+      const storeFailureText = await storeFailureResponse.text();
+      assert.equal(storeFailureText.includes("ECONNREFUSED"), false);
+      assert.equal(storeFailureText.includes("atlas.example.test"), false);
+      assert.equal(storeFailureText.includes("user:pass"), false);
+      assert.deepEqual(JSON.parse(storeFailureText), {
+        success: false,
+        message: "Rate-limit enforcement is unavailable.",
+        code: "RATE_LIMIT_STORE_UNAVAILABLE",
+        data: null,
+      });
+
+      // Also verify direct RateLimitConfigurationError handling on demoLogin policy
+      const directConfigProxy = createProxy({
+        getClientIp: () => "198.51.100.24",
+        hasTrustedRequestOrigin: () => true,
+        demoResetLocked: async () => false,
+        rateLimit: async () => {
+          throw new RateLimitConfigurationError(new Error("missing URI"));
+        },
+      });
+      const directConfigResponse = await directConfigProxy(
+        demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" })
+      );
+      assert.equal(directConfigResponse.status, 503);
+      assert.deepEqual(await directConfigResponse.json(), {
+        success: false,
+        message: "Rate-limit enforcement is unavailable.",
+        code: "RATE_LIMIT_CONFIGURATION_ERROR",
+        data: null,
+      });
+      assert.equal(
+        logged.some((entry) => JSON.stringify(entry).includes("demo-secret") || JSON.stringify(entry).includes("user:pass")),
+        false
+      );
+    } finally {
+      Reflect.set(process.env, "NODE_ENV", previousNodeEnv);
+      if (previousAppOrigin === undefined) delete process.env.APP_ORIGIN;
+      else process.env.APP_ORIGIN = previousAppOrigin;
+      if (previousNetlify === undefined) delete process.env.NETLIFY;
+      else process.env.NETLIFY = previousNetlify;
+      if (previousDemoUri === undefined) delete process.env.DEMO_MONGODB_URI;
+      else process.env.DEMO_MONGODB_URI = previousDemoUri;
+      global.mongooseCache = previousCache;
+    }
+  } finally {
+    console.error = previousError;
     restore();
   }
 });

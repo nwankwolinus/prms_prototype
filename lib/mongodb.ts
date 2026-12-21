@@ -22,6 +22,7 @@ import {
   assertDemoDatabaseTarget,
   assertDemoDatabaseUri,
   isDemoMode,
+  MongoConfigurationError,
   runtimeMongoUriVariable,
 } from "@/lib/demoMode";
 
@@ -30,37 +31,36 @@ export function validateMongoUri(
   variableName = "MONGODB_URI"
 ): string {
   if (!uri || uri.trim() !== uri) {
-    throw new Error(`${variableName} must be set to a valid MongoDB connection URI.`);
+    throw new MongoConfigurationError(`${variableName} must be set to a valid MongoDB connection URI.`);
   }
   const match = /^(mongodb(?:\+srv)?:\/\/)([^/?#]+)(?:\/[^?#]*)?(?:\?[^#]*)?$/i.exec(uri);
   const authority = match?.[2];
   const host = authority?.slice(authority.lastIndexOf("@") + 1);
   if (!match || !host || /\s/.test(host)) {
-    throw new Error(`${variableName} must be a valid mongodb:// or mongodb+srv:// URI.`);
+    throw new MongoConfigurationError(`${variableName} must be a valid mongodb:// or mongodb+srv:// URI.`);
   }
   let parsed: URL;
   try {
     parsed = new URL(uri);
   } catch {
-    throw new Error(`${variableName} must be a valid mongodb:// or mongodb+srv:// URI.`);
+    throw new MongoConfigurationError(`${variableName} must be a valid mongodb:// or mongodb+srv:// URI.`);
   }
   if (!parsed.hostname) {
-    throw new Error(`${variableName} must include a MongoDB host.`);
+    throw new MongoConfigurationError(`${variableName} must include a MongoDB host.`);
   }
   if (
     parsed.protocol === "mongodb+srv:" &&
     (host.includes(",") || parsed.port)
   ) {
-    throw new Error(`${variableName} uses an invalid MongoDB SRV host.`);
+    throw new MongoConfigurationError(`${variableName} uses an invalid MongoDB SRV host.`);
   }
   return uri;
 }
 
-const MONGODB_URI_VARIABLE = runtimeMongoUriVariable();
-const MONGODB_URI = validateMongoUri(
-  process.env[MONGODB_URI_VARIABLE],
-  MONGODB_URI_VARIABLE
-);
+function getValidatedMongoUri(): string {
+  const variableName = runtimeMongoUriVariable();
+  return validateMongoUri(process.env[variableName], variableName);
+}
 
 /**
  * Extend the Node.js global type to include our mongoose cache.
@@ -91,29 +91,41 @@ global.mongooseCache = cache;
  * @returns A resolved Mongoose instance.
  */
 export async function connectToDatabase(): Promise<Mongoose> {
+  const mongoUri = getValidatedMongoUri();
   if (isDemoMode()) {
-    assertDemoDatabaseUri(MONGODB_URI);
+    assertDemoDatabaseUri(mongoUri);
   }
 
-  // Return existing connection if available.
+  // Return existing connection if available and not disconnected/disconnecting.
   if (cache.conn) {
-    if (isDemoMode()) {
-      assertDemoConnectedDatabase(cache.conn.connection.name);
+    const readyState = cache.conn.connection.readyState;
+    if (readyState === undefined || readyState === 1) {
+      if (isDemoMode()) {
+        assertDemoConnectedDatabase(cache.conn.connection.name);
+      }
+      return cache.conn;
     }
-    return cache.conn;
+    cache.conn = null;
+    cache.promise = null;
   }
 
   // If no pending promise, create one.
   if (!cache.promise) {
-    cache.promise = mongoose.connect(MONGODB_URI, {
+    cache.promise = mongoose.connect(mongoUri, {
       bufferCommands: false, // Fail fast — do not queue operations if disconnected.
     });
   }
 
-  // Await the connection and cache the result.
-  cache.conn = await cache.promise;
-  if (isDemoMode()) {
-    assertDemoDatabaseTarget(MONGODB_URI, cache.conn.connection.name);
+  // Await the connection and cache the result; reset on failure so future calls can recover.
+  try {
+    cache.conn = await cache.promise;
+    if (isDemoMode()) {
+      assertDemoDatabaseTarget(mongoUri, cache.conn.connection.name);
+    }
+    return cache.conn;
+  } catch (error) {
+    cache.conn = null;
+    cache.promise = null;
+    throw error;
   }
-  return cache.conn;
 }

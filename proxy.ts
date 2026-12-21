@@ -13,7 +13,11 @@ import {
   RateLimitPolicy,
   RateLimitResult,
 } from "@/lib/rateLimit";
-import { RateLimitStorageUnavailableError } from "@/lib/mongoRateLimitStore";
+import {
+  RateLimitConfigurationError,
+  RateLimitStorageUnavailableError,
+  type RateLimitDiagnosticCode,
+} from "@/lib/mongoRateLimitStore";
 import { isDemoMode } from "@/lib/demoMode";
 import { hasTrustedRequestOrigin } from "@/lib/requestOrigin";
 import {
@@ -68,11 +72,34 @@ function isDemoStateChangingRequest(request: NextRequest): boolean {
   return isDemoMode() && STATE_CHANGING_METHODS.has(request.method);
 }
 
-function serviceUnavailableResponse(): NextResponse {
+function runtimeEnvironment(): "netlify" | "other" {
+  return process.env.PRMS_NETLIFY_RUNTIME === "true" ||
+    process.env.NETLIFY === "true"
+    ? "netlify"
+    : "other";
+}
+
+function serviceUnavailableResponse(
+  code: RateLimitDiagnosticCode
+): NextResponse {
   return NextResponse.json(
-    { success: false, message: "Rate-limit enforcement is unavailable.", data: null },
+    {
+      success: false,
+      message: "Rate-limit enforcement is unavailable.",
+      code,
+      data: null,
+    },
     { status: 503 }
   );
+}
+
+function clientIpUnavailableResponse(policy: RateLimitPolicy): NextResponse {
+  console.error("[rate-limit] trusted client IP unavailable", {
+    policy,
+    code: "CLIENT_IP_UNAVAILABLE",
+    runtime: runtimeEnvironment(),
+  });
+  return serviceUnavailableResponse("CLIENT_IP_UNAVAILABLE");
 }
 
 function rateLimitedResponse(result: RateLimitResult): NextResponse {
@@ -86,21 +113,33 @@ function handleRateLimitError(
   policy: RateLimitPolicy,
   error: unknown
 ): NextResponse {
-  const unavailable = error instanceof RateLimitStorageUnavailableError;
+  const configurationError = error instanceof RateLimitConfigurationError;
+  const storageUnavailable = error instanceof RateLimitStorageUnavailableError;
+  const code: RateLimitDiagnosticCode | undefined = configurationError
+    ? "RATE_LIMIT_CONFIGURATION_ERROR"
+    : storageUnavailable
+      ? "RATE_LIMIT_STORE_UNAVAILABLE"
+      : undefined;
+
   console.error(
-    unavailable
-      ? "[rate-limit] storage unavailable"
-      : "[rate-limit] internal enforcement error",
+    configurationError
+      ? "[rate-limit] configuration error"
+      : storageUnavailable
+        ? "[rate-limit] storage unavailable"
+        : "[rate-limit] internal enforcement error",
     {
       policy,
+      code,
       errorName: error instanceof Error ? error.name : "UnknownError",
-      causeName: unavailable ? error.causeName : undefined,
-      runtime: process.env.PRMS_NETLIFY_RUNTIME === "true" || process.env.NETLIFY === "true"
-        ? "netlify"
-        : "other",
+      causeName:
+        error instanceof RateLimitConfigurationError ||
+        error instanceof RateLimitStorageUnavailableError
+          ? error.causeName
+          : undefined,
+      runtime: runtimeEnvironment(),
     }
   );
-  if (unavailable) return serviceUnavailableResponse();
+  if (code) return serviceUnavailableResponse(code);
   return NextResponse.json(
     { success: false, message: "Rate-limit enforcement failed.", data: null },
     { status: 500 }
@@ -157,8 +196,7 @@ export function createProxy(
     if (isDemoStateChangingRequest(request)) {
       const clientIp = dependencies.getClientIp(request);
       if (!clientIp) {
-        console.error("[rate-limit] trusted client IP unavailable");
-        return serviceUnavailableResponse();
+        return clientIpUnavailableResponse("demoMutation");
       }
 
       try {
@@ -186,8 +224,13 @@ export function createProxy(
     if (isApiRequest(pathname)) {
       const clientIp = dependencies.getClientIp(request);
       if (!clientIp) {
-        console.error("[rate-limit] trusted client IP unavailable");
-        return serviceUnavailableResponse();
+        const policy: RateLimitPolicy =
+          pathname === DEMO_LOGIN_API_ROUTE
+            ? "demoLogin"
+            : pathname === LOGIN_API_ROUTE
+              ? "login"
+              : "generalApi";
+        return clientIpUnavailableResponse(policy);
       }
 
       if (pathname === LOGIN_API_ROUTE || pathname === DEMO_LOGIN_API_ROUTE) {

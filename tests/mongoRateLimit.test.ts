@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MongoRateLimitStore,
+  RateLimitConfigurationError,
   RateLimitDatabase,
   RateLimitInternalError,
   RateLimitStorageUnavailableError,
 } from "../lib/mongoRateLimitStore";
+import { MongoConfigurationError } from "../lib/demoMode";
 import {
   createConnectedRateLimitStore,
   createMongoRateLimitCheck,
@@ -650,6 +652,14 @@ test("MongoDB connection failures and missing database handles fail closed", asy
       connection: { db: undefined },
     })),
     RateLimitStorageUnavailableError
+  );
+  await assert.rejects(
+    () => createConnectedRateLimitStore(async () => {
+      throw new MongoConfigurationError("DEMO_MONGODB_URI must be set to a valid MongoDB connection URI.");
+    }),
+    (error: unknown) =>
+      error instanceof RateLimitConfigurationError &&
+      error.causeName === "MongoConfigurationError"
   );
 });
 

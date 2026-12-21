@@ -11,7 +11,10 @@ import {
   RATE_LIMIT_POLICIES,
   RateLimitInstances,
 } from "../lib/rateLimit";
-import { RateLimitStorageUnavailableError } from "../lib/mongoRateLimitStore";
+import {
+  RateLimitConfigurationError,
+  RateLimitStorageUnavailableError,
+} from "../lib/mongoRateLimitStore";
 import { hasTrustedRequestOrigin } from "../lib/requestOrigin";
 import { createProxy } from "../proxy";
 import { getSeedConfiguration } from "../scripts/seedConfiguration";
@@ -54,6 +57,7 @@ function testProxy(overrides: Parameters<typeof createProxy>[0] = {}) {
         production: false,
         netlify: false,
       }),
+      demoResetLocked: async () => false,
       ...overrides,
     }),
   };
@@ -296,13 +300,39 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
       assert.deepEqual(await unavailable.json(), {
         success: false,
         message: "Rate-limit enforcement is unavailable.",
+        code: "RATE_LIMIT_STORE_UNAVAILABLE",
         data: null,
       });
       assert.equal(logged[0][0], "[rate-limit] storage unavailable");
       assert.deepEqual(logged[0][1], {
         policy: "login",
+        code: "RATE_LIMIT_STORE_UNAVAILABLE",
         errorName: "RateLimitStorageUnavailableError",
         causeName: "NotProvided",
+        runtime: "other",
+      });
+
+      const configProxy = testProxy({
+        rateLimit: async () => {
+          throw new RateLimitConfigurationError(new Error("DEMO_MONGODB_URI secret-leak"));
+        },
+      }).proxy;
+      const configError = await configProxy(loginRequest());
+      assert.equal(configError.status, 503);
+      const configBodyText = await configError.text();
+      assert.equal(configBodyText.includes("secret-leak"), false);
+      assert.deepEqual(JSON.parse(configBodyText), {
+        success: false,
+        message: "Rate-limit enforcement is unavailable.",
+        code: "RATE_LIMIT_CONFIGURATION_ERROR",
+        data: null,
+      });
+      assert.equal(logged[1][0], "[rate-limit] configuration error");
+      assert.deepEqual(logged[1][1], {
+        policy: "login",
+        code: "RATE_LIMIT_CONFIGURATION_ERROR",
+        errorName: "RateLimitConfigurationError",
+        causeName: "Error",
         runtime: "other",
       });
     } finally {
@@ -320,6 +350,12 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
     try {
       const noIp = await missingIpProxy(loginRequest());
       assert.equal(noIp.status, 503);
+      assert.deepEqual(await noIp.json(), {
+        success: false,
+        message: "Rate-limit enforcement is unavailable.",
+        code: "CLIENT_IP_UNAVAILABLE",
+        data: null,
+      });
     } finally {
       console.error = previousError;
     }

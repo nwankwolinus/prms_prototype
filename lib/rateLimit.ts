@@ -1,9 +1,17 @@
 import {
   MongoRateLimitStore,
+  RateLimitConfigurationError,
   RateLimitStorageUnavailableError,
   type RateLimitDatabase,
+  type RateLimitDiagnosticCode,
 } from "@/lib/mongoRateLimitStore";
+import { MongoConfigurationError } from "@/lib/demoMode";
 import type { ClientSession } from "mongodb";
+
+export {
+  RateLimitConfigurationError,
+  type RateLimitDiagnosticCode,
+};
 
 export const RATE_LIMIT_POLICIES = {
   login: { limit: 5, window: "15 m" },
@@ -137,6 +145,13 @@ export function createMongoRateLimitCheck(
   };
 }
 
+function isMongoConfigurationError(error: unknown): boolean {
+  return (
+    error instanceof MongoConfigurationError ||
+    (error instanceof Error && error.name === "MongoConfigurationError")
+  );
+}
+
 export async function createConnectedRateLimitStore(
   connect: () => Promise<{ connection: { db?: RateLimitDatabase | undefined } }>
 ): Promise<MongoRateLimitStore> {
@@ -144,6 +159,10 @@ export async function createConnectedRateLimitStore(
   try {
     connection = await connect();
   } catch (error) {
+    if (error instanceof RateLimitConfigurationError) throw error;
+    if (isMongoConfigurationError(error)) {
+      throw new RateLimitConfigurationError(error);
+    }
     throw new RateLimitStorageUnavailableError(error);
   }
 
@@ -160,7 +179,11 @@ async function getConnectedStore(): Promise<MongoRateLimitStore> {
     const { connectToDatabase } = await import("@/lib/mongodb");
     return await createConnectedRateLimitStore(connectToDatabase);
   } catch (error) {
+    if (error instanceof RateLimitConfigurationError) throw error;
     if (error instanceof RateLimitStorageUnavailableError) throw error;
+    if (isMongoConfigurationError(error)) {
+      throw new RateLimitConfigurationError(error);
+    }
     throw new RateLimitStorageUnavailableError(error);
   }
 }

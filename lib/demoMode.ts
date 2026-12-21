@@ -61,26 +61,33 @@ export function isDemoDatabaseConfigured(
   }
 }
 
+export class MongoConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MongoConfigurationError";
+  }
+}
+
 export function mongoDatabaseName(uri: string): string {
   let parsed: URL;
   try {
     parsed = new URL(uri);
   } catch {
-    throw new Error("The MongoDB database name cannot be verified.");
+    throw new MongoConfigurationError("The MongoDB database name cannot be verified.");
   }
 
   if (parsed.protocol !== "mongodb:" && parsed.protocol !== "mongodb+srv:") {
-    throw new Error("The MongoDB database name cannot be verified.");
+    throw new MongoConfigurationError("The MongoDB database name cannot be verified.");
   }
 
   let databaseName: string;
   try {
     databaseName = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
   } catch {
-    throw new Error("The MongoDB database name cannot be verified.");
+    throw new MongoConfigurationError("The MongoDB database name cannot be verified.");
   }
   if (!databaseName || databaseName.includes("/") || databaseName.includes("\\")) {
-    throw new Error("The MongoDB database name cannot be verified.");
+    throw new MongoConfigurationError("The MongoDB database name cannot be verified.");
   }
   return databaseName;
 }
@@ -96,7 +103,7 @@ export function assertDemoDatabaseTarget(
 export function assertDemoDatabaseUri(uri: string): void {
   const configuredName = mongoDatabaseName(uri);
   if (configuredName !== DEMO_DATABASE_NAME) {
-    throw new Error("DEMO_MODE requires DEMO_MONGODB_URI to target prms_demo.");
+    throw new MongoConfigurationError("DEMO_MODE requires DEMO_MONGODB_URI to target prms_demo.");
   }
 }
 
@@ -159,10 +166,10 @@ export function assertDemoConnectedDatabase(
   connectedDatabaseName: string | undefined
 ): void {
   if (!connectedDatabaseName) {
-    throw new Error("DEMO_MODE cannot verify the connected MongoDB database.");
+    throw new MongoConfigurationError("DEMO_MODE cannot verify the connected MongoDB database.");
   }
   if (connectedDatabaseName !== DEMO_DATABASE_NAME) {
-    throw new Error("DEMO_MODE refused a connection outside prms_demo.");
+    throw new MongoConfigurationError("DEMO_MODE refused a connection outside prms_demo.");
   }
 }
 
