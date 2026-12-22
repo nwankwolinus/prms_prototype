@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 /**
  * app/api/patients/route.ts
@@ -62,4 +63,4 @@ async function post(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-export const POST = withDemoWriterPermit(post);
+export const POST = withProtectedApiRateLimit(withDemoWriterPermit(post));

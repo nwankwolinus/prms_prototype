@@ -10,6 +10,7 @@ import {
   isDemoMode,
   runtimeMongoUriVariable,
 } from "../lib/demoMode";
+import { createApiGuard, setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
 import { createProxy } from "../proxy";
 import { loginAsDemoRole } from "../services/demoAuthService";
 import {
@@ -151,6 +152,15 @@ test("demo reset integration is restricted to the approved disposable database",
 
 test("demo login endpoint and service are unavailable when demo mode is off", async () => {
   const restore = setDemoMode("false");
+  setApiRateLimitTestOverrides({
+    demoResetLocked: async () => false,
+    rateLimit: async () => ({
+      success: true,
+      limit: 20,
+      remaining: 19,
+      reset: Date.now() + 60_000,
+    }),
+  });
   try {
     const result = await loginAsDemoRole(UserRole.ADMIN);
     assert.equal(result.success, false);
@@ -165,6 +175,7 @@ test("demo login endpoint and service are unavailable when demo mode is off", as
     );
     assert.equal(response.status, 404);
   } finally {
+    setApiRateLimitTestOverrides(null);
     restore();
   }
 });
@@ -192,9 +203,8 @@ test("demo mode rejects staff, account, service-charge, and delete operations", 
 
 test("demo state-changing API requests fail closed when rate limiting is unavailable", async () => {
   const restore = setDemoMode("true");
-  const proxy = createProxy({
+  const guard = createApiGuard({
     getClientIp: () => "203.0.113.10",
-    hasTrustedRequestOrigin: () => true,
     demoResetLocked: async () => false,
     rateLimit: async (policy) => {
       if (policy === "demoMutation") throw new RateLimitStorageUnavailableError();
@@ -204,13 +214,15 @@ test("demo state-changing API requests fail closed when rate limiting is unavail
   const previousError = console.error;
   console.error = () => undefined;
   try {
-    const response = await proxy(
+    const response = await guard(
       new NextRequest("http://localhost/api/patients", {
         method: "POST",
         headers: { origin: "http://localhost", "content-type": "application/json" },
         body: "{}",
-      })
+      }),
+      "protected"
     );
+    assert.ok(response);
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), {
       success: false,
@@ -254,7 +266,12 @@ test("demo-login surfaces distinct safe diagnostic codes without leaking secrets
 
     try {
       const productionProxy = createProxy();
-      const missingIpResponse = await productionProxy(
+      const proxyDecision = await productionProxy(
+        demoLoginPost({ "x-forwarded-for": "198.51.100.77" })
+      );
+      assert.equal(proxyDecision.status, 200);
+
+      const missingIpResponse = await demoLoginRoute(
         demoLoginPost({ "x-forwarded-for": "198.51.100.77" })
       );
       assert.equal(missingIpResponse.status, 503);
@@ -270,7 +287,7 @@ test("demo-login surfaces distinct safe diagnostic codes without leaking secrets
       // 2. RATE_LIMIT_CONFIGURATION_ERROR: missing/misconfigured DEMO_MONGODB_URI with valid Netlify IP
       global.mongooseCache = { conn: null, promise: null };
       process.env.DEMO_MONGODB_URI = "mongodb+srv://demo-user:demo-secret@cluster.example.test/wrong_db";
-      const configErrorResponse = await productionProxy(
+      const configErrorResponse = await demoLoginRoute(
         demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" })
       );
       assert.equal(configErrorResponse.status, 503);
@@ -287,18 +304,19 @@ test("demo-login surfaces distinct safe diagnostic codes without leaking secrets
       });
 
       // 3. RATE_LIMIT_STORE_UNAVAILABLE: storage/connection failure with raw URI in underlying error
-      const storeFailureProxy = createProxy({
+      const storeFailureGuard = createApiGuard({
         getClientIp: () => "198.51.100.24",
-        hasTrustedRequestOrigin: () => true,
         demoResetLocked: async () => {
           throw new RateLimitStorageUnavailableError(
             new Error("connect ECONNREFUSED mongodb+srv://user:pass@atlas.example.test/prms_demo")
           );
         },
       });
-      const storeFailureResponse = await storeFailureProxy(
-        demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" })
+      const storeFailureResponse = await storeFailureGuard(
+        demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" }),
+        "demoLogin"
       );
+      assert.ok(storeFailureResponse);
       assert.equal(storeFailureResponse.status, 503);
       const storeFailureText = await storeFailureResponse.text();
       assert.equal(storeFailureText.includes("ECONNREFUSED"), false);
@@ -312,17 +330,18 @@ test("demo-login surfaces distinct safe diagnostic codes without leaking secrets
       });
 
       // Also verify direct RateLimitConfigurationError handling on demoLogin policy
-      const directConfigProxy = createProxy({
+      const directConfigGuard = createApiGuard({
         getClientIp: () => "198.51.100.24",
-        hasTrustedRequestOrigin: () => true,
         demoResetLocked: async () => false,
         rateLimit: async () => {
           throw new RateLimitConfigurationError(new Error("missing URI"));
         },
       });
-      const directConfigResponse = await directConfigProxy(
-        demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" })
+      const directConfigResponse = await directConfigGuard(
+        demoLoginPost({ "x-nf-client-connection-ip": "198.51.100.24" }),
+        "demoLogin"
       );
+      assert.ok(directConfigResponse);
       assert.equal(directConfigResponse.status, 503);
       assert.deepEqual(await directConfigResponse.json(), {
         success: false,
@@ -353,9 +372,8 @@ test("demo-login surfaces distinct safe diagnostic codes without leaking secrets
 test("demo mutations are blocked while the shared reset lock is active", async () => {
   const restore = setDemoMode("true");
   let rateLimitCalls = 0;
-  const proxy = createProxy({
+  const guard = createApiGuard({
     getClientIp: () => "203.0.113.12",
-    hasTrustedRequestOrigin: () => true,
     demoResetLocked: async () => true,
     rateLimit: async () => {
       rateLimitCalls += 1;
@@ -363,13 +381,15 @@ test("demo mutations are blocked while the shared reset lock is active", async (
     },
   });
   try {
-    const response = await proxy(
+    const response = await guard(
       new NextRequest("http://localhost/api/patients", {
         method: "POST",
         headers: { origin: "http://localhost", "content-type": "application/json" },
         body: "{}",
-      })
+      }),
+      "protected"
     );
+    assert.ok(response);
     assert.equal(response.status, 503);
     assert.equal((await response.json()).message, "Demo reset is in progress. Try again shortly.");
     assert.equal(rateLimitCalls, 0);
@@ -378,24 +398,23 @@ test("demo mutations are blocked while the shared reset lock is active", async (
   }
 });
 
-test("proxy reset checks cannot replace handler-level writer admission", async () => {
+test("API guard reset checks cannot replace handler-level writer admission", async () => {
   const restore = setDemoMode("true");
   let resetLockActive = false;
-  let notifyProxyChecked: (() => void) | undefined;
-  let resumeProxy: (() => void) | undefined;
+  let notifyGuardChecked: (() => void) | undefined;
+  let resumeGuard: (() => void) | undefined;
   const checked = new Promise<void>((resolve) => {
-    notifyProxyChecked = resolve;
+    notifyGuardChecked = resolve;
   });
-  const continueProxy = new Promise<void>((resolve) => {
-    resumeProxy = resolve;
+  const continueGuard = new Promise<void>((resolve) => {
+    resumeGuard = resolve;
   });
-  const proxy = createProxy({
+  const guard = createApiGuard({
     getClientIp: () => "203.0.113.13",
-    hasTrustedRequestOrigin: () => true,
     demoResetLocked: async () => {
       const observedAtCheck = resetLockActive;
-      notifyProxyChecked?.();
-      await continueProxy;
+      notifyGuardChecked?.();
+      await continueGuard;
       return observedAtCheck;
     },
     rateLimit: async () => ({
@@ -407,21 +426,22 @@ test("proxy reset checks cannot replace handler-level writer admission", async (
   });
 
   try {
-    const request = proxy(
+    const request = guard(
       new NextRequest("http://localhost/api/auth/logout", {
         method: "POST",
         headers: { origin: "http://localhost", "content-type": "application/json" },
         body: "{}",
-      })
+      }),
+      "public"
     );
     await checked;
     resetLockActive = true;
-    resumeProxy?.();
+    resumeGuard?.();
     const response = await request;
-    assert.equal(response.status, 200);
+    assert.equal(response, null);
     assert.equal(resetLockActive, true);
   } finally {
-    resumeProxy?.();
+    resumeGuard?.();
     restore();
   }
 });
@@ -429,9 +449,8 @@ test("proxy reset checks cannot replace handler-level writer admission", async (
 test("demo role login uses the separate 20-per-15-minute IP policy", async () => {
   const restore = setDemoMode("true");
   const observedPolicies: string[] = [];
-  const proxy = createProxy({
+  const guard = createApiGuard({
     getClientIp: () => "203.0.113.11",
-    hasTrustedRequestOrigin: () => true,
     demoResetLocked: async () => false,
     rateLimit: async (policy) => {
       observedPolicies.push(policy);
@@ -439,14 +458,15 @@ test("demo role login uses the separate 20-per-15-minute IP policy", async () =>
     },
   });
   try {
-    const response = await proxy(
+    const response = await guard(
       new NextRequest("http://localhost/api/auth/demo-login", {
         method: "POST",
         headers: { origin: "http://localhost", "content-type": "application/json" },
         body: JSON.stringify({ role: UserRole.ADMIN }),
-      })
+      }),
+      "demoLogin"
     );
-    assert.equal(response.status, 200);
+    assert.equal(response, null);
     assert.ok(observedPolicies.includes("demoLogin"));
     assert.ok(!observedPolicies.includes("login"));
   } finally {

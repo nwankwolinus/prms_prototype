@@ -22,9 +22,16 @@ lease use `prms_demo_write_coordination`; renewable writer permits are stored
 separately in `prms_demo_writer_permits`. Neither coordination collection has
 a TTL index; application queries reclaim expired state using MongoDB server
 time.
-Database/index/operation failures fail closed: protected requests receive HTTP
-`503`, while unexpected enforcement errors receive HTTP `500`. No local
-in-memory counter is used.
+
+### Rate-limit boundary and trusted client IP
+
+IP-dependent rate limiting and demo reset checks run at the **Serverless API Route Handler boundary** via `lib/apiRateLimit.ts` (`withPublicApiRateLimit` and `withProtectedApiRateLimit`), rather than inside `proxy.ts`. `proxy.ts` enforces IP-independent controls (`hasTrustedRequestOrigin` CSRF checks on state-changing `/api/*` requests and JWT cookie routing for protected routes).
+
+* **Trusted IP provenance:** On Netlify, API Route Handlers execute inside Netlify's server handler (`___netlify-server-handler`), where Netlify's reverse proxy strips any client-supplied `x-nf-client-connection-ip` and sets it to the true connecting client IP. Production runtime detection uses Netlify's runtime read-only variables (`SITE_ID`, `SITE_NAME`, and `URL`) or `NETLIFY=true`, validates a single bare IPv4 or IPv6 address via `validIp()` in `lib/rateLimit.ts`, and never falls back to `x-forwarded-for` or unsigned custom IP headers in production.
+* **Covered routes:** All 50 `app/api/**/route.ts` route files use the shared wrapper (`/api/auth/demo-login` uses `demoLogin` + `generalApi` + `demoMutation`; `/api/auth/login` uses `login` + `generalApi`; `/api/auth/logout` uses `public` (`generalApi`); the 47 protected clinical, patient, appointment, admin, pharmacy, laboratory, billing, and reporting routes use `protected` (`authenticatedApi` + `generalApi` + `demoMutation` when mutating in demo mode)). Page navigation routes (`/login`, `/dashboard`) intentionally do not apply API IP rate limiting.
+* **Netlify configuration:** Set `DEMO_MODE`, `DEMO_MONGODB_URI`, `JWT_SECRET`, and `APP_ORIGIN` in Netlify with Functions/Runtime scope. Netlify provides `URL`, `SITE_NAME`, and `SITE_ID` automatically to serverless functions; no custom `PRMS_NETLIFY_RUNTIME` or `netlify/edge-functions` bridge is required.
+
+Database/index/operation failures and missing trusted IPs fail closed: protected requests receive HTTP `503` with the generic message `"Rate-limit enforcement is unavailable."` and a non-sensitive diagnostic code (`CLIENT_IP_UNAVAILABLE`, `RATE_LIMIT_STORE_UNAVAILABLE`, or `RATE_LIMIT_CONFIGURATION_ERROR`), while unexpected enforcement errors receive HTTP `500`. No local in-memory counter is used in production.
 
 The existing policies are preserved:
 

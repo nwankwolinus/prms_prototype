@@ -102,17 +102,7 @@ pipeline to prune expired events and decide whether to admit the request.
 MongoDB's `$$NOW` provides a shared clock, and a TTL index cleans up inactive
 records without being relied on for enforcement.
 
-For Netlify production, client IP extraction accepts only a valid
-`x-nf-client-connection-ip` value and only when `NETLIFY=true`. Netlify's
-platform implementation sets this header from the remote connection address
-([Netlify CLI header constant](https://github.com/netlify/cli/blob/main/src/lib/edge-functions/headers.ts),
-[request header injection](https://github.com/netlify/cli/blob/main/src/lib/functions/server.ts)).
-The [Netlify Functions API](https://docs.netlify.com/build/functions/api/#ip)
-also exposes the client address as `context.ip`; Next.js Proxy receives a
-`NextRequest`, so this implementation uses the platform-injected request
-header. Arbitrary `X-Forwarded-For` values are never used in production. In
-development/test only, the first valid forwarded address is accepted for
-testing, with loopback fallback for local navigation.
+For Netlify production, API IP rate limiting now runs at the Serverless Route Handler boundary (`lib/apiRateLimit.ts`), where Netlify sets `x-nf-client-connection-ip` from the remote connection address and supplies `SITE_ID`, `SITE_NAME`, and `URL` in the runtime environment. Client IP extraction accepts only a single valid bare IPv4/IPv6 `x-nf-client-connection-ip` value when running on Netlify (verified against `SITE_ID`/`SITE_NAME`/`URL` or `NETLIFY=true`). Next.js `proxy.ts` retains IP-independent origin/CSRF validation and JWT session route gating so Edge middleware execution cannot fail on missing Edge request headers. Arbitrary `X-Forwarded-For` values and unsigned custom IP headers are never used in production. In development/test only, the first valid forwarded address is accepted for testing, with loopback fallback for local navigation.
 
 When a policy rejects a request, the Proxy returns HTTP `429` with the PRMS
 error envelope and `Retry-After`, `X-RateLimit-Limit`,

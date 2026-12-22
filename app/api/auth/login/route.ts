@@ -43,6 +43,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { withPublicApiRateLimit } from "@/lib/apiRateLimit";
 import { login }                     from "@/services/authService";
 import { successResponse, errorResponse, isMalformedJsonError } from "@/utils/apiResponse";
 import { AUTH_COOKIE_NAME }          from "@/utils/constants";
@@ -74,7 +75,7 @@ interface LoginResponseData {
  *
  * CC = 3
  */
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function post(request: NextRequest): Promise<NextResponse> {
   try {
     // ── Parse Request Body ────────────────────────────────────────────────────
 
@@ -124,3 +125,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return errorResponse("An unexpected error occurred. Please try again.", 500);
   }
 }
+
+export const POST = withPublicApiRateLimit(post, "login");

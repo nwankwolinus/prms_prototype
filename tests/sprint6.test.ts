@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
+import { setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
 import { signToken } from "../lib/jwt";
 import ClinicalEncounterModel from "../models/ClinicalEncounter";
 import {
@@ -63,6 +64,22 @@ import { POST as postDiagnosisRoute } from "../app/api/clinical-encounters/[enco
 import { POST as postPrescriptionRoute } from "../app/api/clinical-encounters/[encounterId]/prescriptions/route";
 import { PATCH as patchPrescriptionRoute } from "../app/api/clinical-encounters/[encounterId]/prescriptions/[prescriptionId]/route";
 import { GET as getClinicalHistoryRoute } from "../app/api/patients/[patientId]/clinical-history/route";
+
+test.before(() => {
+  setApiRateLimitTestOverrides({
+    demoResetLocked: async () => false,
+    rateLimit: async () => ({
+      success: true,
+      limit: 300,
+      remaining: 299,
+      reset: Date.now() + 60_000,
+    }),
+  });
+});
+
+test.after(() => {
+  setApiRateLimitTestOverrides(null);
+});
 
 const DOCTOR_ID = "507f1f77bcf86cd799439011";
 const OTHER_DOCTOR_ID = "507f1f77bcf86cd799439012";

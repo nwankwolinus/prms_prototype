@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import {
   MongoRateLimitStore,
   RateLimitConfigurationError,
@@ -72,43 +73,32 @@ export interface ClientIpOptions {
   netlify: boolean;
 }
 
-function validIpv4(value: string): boolean {
-  const parts = value.split(".");
-  return parts.length === 4 &&
-    parts.every((part) =>
-      /^\d{1,3}$/.test(part) &&
-      Number(part) >= 0 &&
-      Number(part) <= 255 &&
-      String(Number(part)) === part
-    );
+export function validIp(value: unknown): string | null {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.includes("%")
+  ) {
+    return null;
+  }
+
+  return isIP(value) !== 0 ? value : null;
 }
 
-function validIpv6(value: string): boolean {
-  if (!value.includes(":")) return false;
-  if (!/^[0-9a-fA-F:.]+$/.test(value)) return false;
-  const doubleColonCount = value.split("::").length - 1;
-  if (doubleColonCount > 1) return false;
-
-  const [leftText, rightText] = doubleColonCount
-    ? value.split("::")
-    : [value, ""];
-  const left = leftText ? leftText.split(":") : [];
-  const right = rightText ? rightText.split(":") : [];
-  const allParts = [...left, ...right];
-  if (allParts.some((part) =>
-    part.includes(".")
-      ? !validIpv4(part)
-      : !/^[0-9a-fA-F]{1,4}$/.test(part)
-  )) return false;
-
-  if (allParts.length > 8) return false;
-  if (doubleColonCount === 0) return allParts.length === 8;
-  return allParts.length < 8;
-}
-
-function validIp(value: string | null): string | null {
-  if (!value || value.trim() !== value) return null;
-  return validIpv4(value) || validIpv6(value) ? value : null;
+export function isNetlifyRuntime(
+  environment: Record<string, string | undefined> = process.env
+): boolean {
+  if (
+    environment.PRMS_NETLIFY_RUNTIME === "true" ||
+    environment.NETLIFY === "true"
+  ) {
+    return true;
+  }
+  return Boolean(
+    environment.SITE_ID?.trim() &&
+      environment.SITE_NAME?.trim() &&
+      environment.URL?.trim()
+  );
 }
 
 export function getClientIp(

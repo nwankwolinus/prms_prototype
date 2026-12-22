@@ -16,6 +16,11 @@ import {
   RateLimitStorageUnavailableError,
 } from "../lib/mongoRateLimitStore";
 import { hasTrustedRequestOrigin } from "../lib/requestOrigin";
+import {
+  ApiRateLimitCategory,
+  createApiGuard,
+  setApiRateLimitTestOverrides,
+} from "../lib/apiRateLimit";
 import { createProxy } from "../proxy";
 import { getSeedConfiguration } from "../scripts/seedConfiguration";
 import { buildManagementReportResponse } from "../services/reportingService";
@@ -49,9 +54,15 @@ function createCountingRateLimiters(): RateLimitInstances {
 }
 
 function testProxy(overrides: Parameters<typeof createProxy>[0] = {}) {
+  return {
+    proxy: createProxy(overrides),
+  };
+}
+
+function testApiGuard(overrides: Parameters<typeof createApiGuard>[0] = {}) {
   const rateLimiters = createCountingRateLimiters();
   return {
-    proxy: createProxy({
+    guard: createApiGuard({
       rateLimit: createRateLimitService(rateLimiters),
       getClientIp: (request) => getClientIp(request, {
         production: false,
@@ -61,6 +72,18 @@ function testProxy(overrides: Parameters<typeof createProxy>[0] = {}) {
       ...overrides,
     }),
   };
+}
+
+async function runProxyThenGuard(
+  proxy: ReturnType<typeof createProxy>,
+  guard: ReturnType<typeof createApiGuard>,
+  request: NextRequest,
+  category: ApiRateLimitCategory
+): Promise<Response> {
+  const proxyResponse = await proxy(request);
+  if (proxyResponse.status !== 200) return proxyResponse;
+  const blocked = await guard(request, category);
+  return blocked ?? proxyResponse;
 }
 
 function loginRequest(ip = "203.0.113.10"): NextRequest {
@@ -94,16 +117,29 @@ test("Sprint 10 login contract rejects malformed, oversized, and unknown input",
 });
 
 test("Sprint 10 login route rejects unknown fields before authentication", async () => {
-  const response = await loginRoute(new NextRequest("http://localhost:3000/api/auth/login", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      email: "synthetic@example.test",
-      password: "SyntheticPassword123",
-      role: "ADMIN",
+  setApiRateLimitTestOverrides({
+    demoResetLocked: async () => false,
+    rateLimit: async () => ({
+      success: true,
+      limit: 5,
+      remaining: 4,
+      reset: Date.now() + 60_000,
     }),
-  }));
-  assert.equal(response.status, 400);
+  });
+  try {
+    const response = await loginRoute(new NextRequest("http://localhost:3000/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "synthetic@example.test",
+        password: "SyntheticPassword123",
+        role: "ADMIN",
+      }),
+    }));
+    assert.equal(response.status, 400);
+  } finally {
+    setApiRateLimitTestOverrides(null);
+  }
 });
 
 test("Sprint 10 origin policy accepts only the configured request origin", () => {
@@ -138,23 +174,29 @@ test("Sprint 10 origin policy accepts only the configured request origin", () =>
 
 test("Sprint 10 Proxy blocks cross-origin mutations and protects clinical APIs", async () => {
   let rateLimitCalls = 0;
-  const { proxy } = testProxy({
+  const { proxy } = testProxy();
+  const { guard } = testApiGuard({
     rateLimit: async () => {
       rateLimitCalls += 1;
       return { success: true, limit: 300, remaining: 299, reset: Date.now() + 60_000 };
     },
   });
-  const rejected = await proxy(new NextRequest("https://prms.example.test/api/auth/login", {
-    method: "POST",
-    headers: {
-      origin: "https://attacker.example.test",
-      "x-forwarded-for": "203.0.113.10",
-    },
-  }));
+  const rejected = await runProxyThenGuard(
+    proxy,
+    guard,
+    new NextRequest("https://prms.example.test/api/auth/login", {
+      method: "POST",
+      headers: {
+        origin: "https://attacker.example.test",
+        "x-forwarded-for": "203.0.113.10",
+      },
+    }),
+    "login"
+  );
   assert.equal(rejected.status, 403);
   assert.equal(rateLimitCalls, 0);
 
-  const accepted = await proxy(loginRequest());
+  const accepted = await runProxyThenGuard(proxy, guard, loginRequest(), "login");
   assert.equal(accepted.status, 200);
 
   const protectedRoute = await proxy(new NextRequest(
@@ -212,28 +254,28 @@ test("Sprint 10 rate limiters enforce login and keep client-IP buckets independe
 });
 
 test("Sprint 10 general API policy applies once per request and separates client IPs", async () => {
-  const { proxy } = testProxy();
+  const { guard } = testApiGuard();
   const apiRequest = (ip: string) => new NextRequest(
     "https://prms.example.test/api/public-status",
     { headers: { "x-forwarded-for": ip } }
   );
   for (let attempt = 0; attempt < 300; attempt += 1) {
-    assert.equal((await proxy(apiRequest("203.0.113.30"))).status, 200);
+    assert.equal(await guard(apiRequest("203.0.113.30"), "public"), null);
   }
-  assert.equal((await proxy(apiRequest("203.0.113.30"))).status, 429);
-  assert.equal((await proxy(apiRequest("203.0.113.31"))).status, 200);
+  assert.equal((await guard(apiRequest("203.0.113.30"), "public"))?.status, 429);
+  assert.equal(await guard(apiRequest("203.0.113.31"), "public"), null);
 });
 
-test("Sprint 10 proxy applies and enforces the login IP policy before handlers", async () => {
-  const { proxy } = testProxy();
-  const responses: Response[] = [];
+test("Sprint 10 API guard applies and enforces the login IP policy before handlers", async () => {
+  const { guard } = testApiGuard();
+  const responses: Array<Response | null> = [];
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    responses.push(await proxy(loginRequest()));
+    responses.push(await guard(loginRequest(), "login"));
   }
-  assert.equal(responses.every((response) => response.status === 200), true);
-  const denied = await proxy(loginRequest());
-  assert.equal(denied.status, 429);
-  assert.equal((await denied.json()).success, false);
+  assert.equal(responses.every((response) => response === null), true);
+  const denied = await guard(loginRequest(), "login");
+  assert.equal(denied?.status, 429);
+  assert.equal((await denied?.json())?.success, false);
 });
 
 test("Sprint 10 authenticated API limits by verified user ID and preserves the general IP limit", async () => {
@@ -245,7 +287,7 @@ test("Sprint 10 authenticated API limits by verified user ID and preserves the g
       role: UserRole.DOCTOR,
     },
   });
-  const { proxy } = testProxy({
+  const { guard } = testApiGuard({
     verifyToken: async (token) => verifiedUser(token === "token-b"
       ? "bbbbbbbbbbbbbbbbbbbbbbbb"
       : "aaaaaaaaaaaaaaaaaaaaaaaa"),
@@ -256,20 +298,21 @@ test("Sprint 10 authenticated API limits by verified user ID and preserves the g
   );
 
   for (let attempt = 0; attempt < 120; attempt += 1) {
-    assert.equal((await proxy(authenticatedRequest())).status, 200);
+    assert.equal(await guard(authenticatedRequest(), "protected"), null);
   }
-  assert.equal((await proxy(authenticatedRequest())).status, 429);
-  assert.equal((await proxy(authenticatedRequest("token-b"))).status, 200);
+  assert.equal((await guard(authenticatedRequest(), "protected"))?.status, 429);
+  assert.equal(await guard(authenticatedRequest("token-b"), "protected"), null);
 });
 
 test("Sprint 10 429 responses include accurate standard rate-limit headers", async () => {
   const reset = Date.now() + 4_500;
-  const { proxy } = testProxy({
+  const { guard } = testApiGuard({
     rateLimit: async (policy) => policy === "login"
       ? { success: false, limit: 5, remaining: 0, reset }
       : { success: true, limit: 300, remaining: 299, reset },
   });
-  const response = await proxy(loginRequest());
+  const response = await guard(loginRequest(), "login");
+  assert.ok(response);
   assert.equal(response.status, 429);
   assert.equal(response.headers.get("Retry-After"), "5");
   assert.equal(response.headers.get("X-RateLimit-Limit"), "5");
@@ -286,7 +329,7 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
   const previousDemoMode = process.env.DEMO_MODE;
   process.env.DEMO_MODE = "false";
   try {
-    const { proxy } = testProxy({
+    const { guard } = testApiGuard({
       rateLimit: async () => {
         throw new RateLimitStorageUnavailableError();
       },
@@ -295,7 +338,8 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
     const logged: unknown[][] = [];
     console.error = (...args: unknown[]) => logged.push(args);
     try {
-      const unavailable = await proxy(loginRequest());
+      const unavailable = await guard(loginRequest(), "login");
+      assert.ok(unavailable);
       assert.equal(unavailable.status, 503);
       assert.deepEqual(await unavailable.json(), {
         success: false,
@@ -312,12 +356,13 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
         runtime: "other",
       });
 
-      const configProxy = testProxy({
+      const configGuard = testApiGuard({
         rateLimit: async () => {
           throw new RateLimitConfigurationError(new Error("DEMO_MONGODB_URI secret-leak"));
         },
-      }).proxy;
-      const configError = await configProxy(loginRequest());
+      }).guard;
+      const configError = await configGuard(loginRequest(), "login");
+      assert.ok(configError);
       assert.equal(configError.status, 503);
       const configBodyText = await configError.text();
       assert.equal(configBodyText.includes("secret-leak"), false);
@@ -339,7 +384,7 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
       console.error = originalError;
     }
 
-    const missingIpProxy = createProxy({
+    const missingIpGuard = createApiGuard({
       rateLimit: async () => {
         throw new Error("must not be called");
       },
@@ -348,7 +393,8 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
     const previousError = console.error;
     console.error = () => undefined;
     try {
-      const noIp = await missingIpProxy(loginRequest());
+      const noIp = await missingIpGuard(loginRequest(), "login");
+      assert.ok(noIp);
       assert.equal(noIp.status, 503);
       assert.deepEqual(await noIp.json(), {
         success: false,
@@ -366,16 +412,9 @@ test("Sprint 10 MongoDB failures and missing trusted production IP fail closed",
 });
 
 test("Sprint 10 dashboard navigation bypasses API rate limits", async () => {
-  let calls = 0;
-  const { proxy } = testProxy({
-    rateLimit: async () => {
-      calls += 1;
-      return { success: true, limit: 1, remaining: 0, reset: Date.now() + 60_000 };
-    },
-  });
+  const { proxy } = testProxy();
   const response = await proxy(new NextRequest("https://prms.example.test/dashboard"));
   assert.equal(response.status, 307);
-  assert.equal(calls, 0);
 });
 
 test("Sprint 10 unauthenticated protected APIs retain their login redirect", async () => {

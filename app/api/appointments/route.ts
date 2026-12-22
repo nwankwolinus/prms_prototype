@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -25,7 +26,7 @@ function getUniqueQuery(request: NextRequest): Record<string, string> | null {
   return query;
 }
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function getHandler(request: NextRequest): Promise<NextResponse> {
   const authentication = await authenticateAppointmentRequest(request, "list");
   if (!authentication.authorized) return authentication.response;
   const roleError = authorizeAppointmentRole(authentication.actor.role, "list");
@@ -44,6 +45,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     appointments: result.appointments,
   });
 }
+
+export const GET = withProtectedApiRateLimit(getHandler);
 
 async function post(request: NextRequest): Promise<NextResponse> {
   const authentication = await authenticateAppointmentRequest(request, "create");
@@ -69,4 +72,4 @@ async function post(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-export const POST = withDemoWriterPermit(post);
+export const POST = withProtectedApiRateLimit(withDemoWriterPermit(post));

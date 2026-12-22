@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
+import { setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
 import {
   authorizeAppointmentRole,
   authenticateAppointmentRequest,
@@ -27,6 +28,22 @@ import {
 import { UserRole } from "../types";
 import { AUTH_COOKIE_NAME, PROTECTED_ROUTES } from "../utils/constants";
 import { POST as createAppointmentsRoute } from "../app/api/appointments/route";
+
+test.before(() => {
+  setApiRateLimitTestOverrides({
+    demoResetLocked: async () => false,
+    rateLimit: async () => ({
+      success: true,
+      limit: 300,
+      remaining: 299,
+      reset: Date.now() + 60_000,
+    }),
+  });
+});
+
+test.after(() => {
+  setApiRateLimitTestOverrides(null);
+});
 
 const RECEPTIONIST_ID = "507f1f77bcf86cd799439011";
 const DOCTOR_ID = "507f1f77bcf86cd799439012";

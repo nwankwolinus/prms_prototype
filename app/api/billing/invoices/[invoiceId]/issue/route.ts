@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateBillingRequest, requireBillingRole } from "@/lib/billingAuthorization";
@@ -27,4 +28,4 @@ async function post(
   }
 }
 
-export const POST = withDemoWriterPermit(post);
+export const POST = withProtectedApiRateLimit(withDemoWriterPermit(post));

@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateSprint8Request, requireSprint8Role } from "@/lib/sprint8Authorization";
@@ -8,7 +9,7 @@ import { readSprint8Body, sprint8FailureResponse, sprint8ServerError } from "@/u
 
 const READ_ROLES = [UserRole.ADMIN, UserRole.DOCTOR, UserRole.LABORATORY_TECHNICIAN] as const;
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function getHandler(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSprint8Request(request);
   if (!auth.authorized) return auth.response;
   const denied = requireSprint8Role(auth.actor, READ_ROLES);
@@ -21,6 +22,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return sprint8ServerError("[GET /api/laboratory/requests]", "Unable to retrieve laboratory requests.", error);
   }
 }
+
+export const GET = withProtectedApiRateLimit(getHandler);
 
 async function post(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSprint8Request(request);
@@ -38,4 +41,4 @@ async function post(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-export const POST = withDemoWriterPermit(post);
+export const POST = withProtectedApiRateLimit(withDemoWriterPermit(post));

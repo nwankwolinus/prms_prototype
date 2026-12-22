@@ -1,5 +1,7 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { extractTokenFromCookie, verifyToken } from "@/lib/jwt";
+import { getCurrentUser } from "@/lib/currentUser";
 import { UserRole } from "@/types";
 import { errorResponse } from "@/utils/apiResponse";
 
@@ -29,6 +31,7 @@ export async function authenticateClinicalEncounterRequest(
   request: NextRequest
 ): Promise<ClinicalEncounterAuthentication> {
   const token = extractTokenFromCookie(request.headers.get("cookie"));
+
   if (!token) {
     return {
       authorized: false,
@@ -37,7 +40,17 @@ export async function authenticateClinicalEncounterRequest(
   }
 
   const verification = await verifyToken(token);
+
   if (!verification.valid) {
+    return {
+      authorized: false,
+      response: errorResponse("Authentication is required.", 401),
+    };
+  }
+
+  const user = await getCurrentUser(verification.payload.userId);
+
+  if (!user) {
     return {
       authorized: false,
       response: errorResponse("Authentication is required.", 401),
@@ -47,8 +60,8 @@ export async function authenticateClinicalEncounterRequest(
   return {
     authorized: true,
     actor: {
-      userId: verification.payload.userId,
-      role: verification.payload.role,
+      userId: user.userId,
+      role: user.role,
     },
   };
 }
@@ -58,5 +71,9 @@ export function authorizeClinicalEncounterRole(
   allowedRoles: readonly UserRole[]
 ): NextResponse | null {
   if (allowedRoles.includes(role)) return null;
-  return errorResponse("You are not authorized to perform this operation.", 403);
+
+  return errorResponse(
+    "You are not authorized to perform this operation.",
+    403
+  );
 }

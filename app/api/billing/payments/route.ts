@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateBillingRequest, requireBillingRole } from "@/lib/billingAuthorization";
@@ -6,7 +7,7 @@ import { successResponse, errorResponse } from "@/utils/apiResponse";
 import { readSprint8Body, sprint8ServerError } from "@/utils/sprint8ApiResponse";
 import { listPayments, recordPayment } from "@/services/billingService";
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function getHandler(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateBillingRequest(request);
   if (!auth.authorized) return auth.response;
   const denied = requireBillingRole(auth.actor, [UserRole.ADMIN, UserRole.RECEPTIONIST]);
@@ -20,6 +21,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return sprint8ServerError("[GET /api/billing/payments]", "Unable to retrieve payments.", error);
   }
 }
+
+export const GET = withProtectedApiRateLimit(getHandler);
 
 async function post(request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateBillingRequest(request);
@@ -40,4 +43,4 @@ async function post(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-export const POST = withDemoWriterPermit(post);
+export const POST = withProtectedApiRateLimit(withDemoWriterPermit(post));

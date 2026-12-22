@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 /**
  * app/api/patients/[patientId]/route.ts
@@ -137,7 +138,7 @@ const DELETE_REASON_TO_STATUS: Record<PatientDeleteFailureReason, number> = {
  *
  * CC = 3 — unchanged from Sprint 2.
  */
-export async function GET(
+async function getHandler(
   request: NextRequest,
   { params }: RouteParams
 ): Promise<NextResponse> {
@@ -167,6 +168,8 @@ export async function GET(
     return errorResponse("An unexpected error occurred. Please try again.", 500);
   }
 }
+
+export const GET = withProtectedApiRateLimit(getHandler);
 
 // ─── PUT Handler (Sprint 3, NEW) ────────────────────────────────────────────────
 
@@ -285,5 +288,5 @@ async function deleteRequest(
   }
 }
 
-export const PUT = withDemoWriterPermit(put);
-export const DELETE = withDemoWriterPermit(deleteRequest);
+export const PUT = withProtectedApiRateLimit(withDemoWriterPermit(put));
+export const DELETE = withProtectedApiRateLimit(withDemoWriterPermit(deleteRequest));

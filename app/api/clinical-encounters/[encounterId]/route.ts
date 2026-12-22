@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -26,7 +27,7 @@ const FAILURE_STATUS: Record<ClinicalEncounterFailureReason, number> = {
   SERVER_ERROR: 500,
 };
 
-export async function GET(
+async function getHandler(
   request: NextRequest,
   { params }: RouteContext
 ): Promise<NextResponse> {
@@ -49,6 +50,8 @@ export async function GET(
     encounter: result.encounter,
   });
 }
+
+export const GET = withProtectedApiRateLimit(getHandler);
 
 async function put(
   request: NextRequest,
@@ -91,4 +94,4 @@ async function put(
   }
 }
 
-export const PUT = withDemoWriterPermit(put);
+export const PUT = withProtectedApiRateLimit(withDemoWriterPermit(put));

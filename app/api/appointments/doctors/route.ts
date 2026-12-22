@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateAppointmentRequest,
@@ -7,7 +8,7 @@ import { getAssignableDoctors } from "@/services/appointmentService";
 import { successResponse } from "@/utils/apiResponse";
 import { appointmentFailureResponse } from "@/utils/appointmentApiResponse";
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function getHandler(request: NextRequest): Promise<NextResponse> {
   const authentication = await authenticateAppointmentRequest(request, "listDoctors");
   if (!authentication.authorized) return authentication.response;
   const roleError = authorizeAppointmentRole(
@@ -20,3 +21,5 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!result.success) return appointmentFailureResponse(result);
   return successResponse("Doctor options retrieved.", { doctors: result.doctors });
 }
+
+export const GET = withProtectedApiRateLimit(getHandler);

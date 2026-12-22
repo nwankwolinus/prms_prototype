@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
 import {
   PatientRegistrationSchema,
   PatientUpdateSchema,
@@ -22,6 +23,22 @@ import { verifyToken, signToken } from "../lib/jwt";
 import { GET as getPatient, PUT as putPatient, DELETE as deletePatientRoute } from "../app/api/patients/[patientId]/route";
 import { POST as registerPatientRoute } from "../app/api/patients/route";
 import { POST as loginRoute } from "../app/api/auth/login/route";
+
+test.before(() => {
+  setApiRateLimitTestOverrides({
+    demoResetLocked: async () => false,
+    rateLimit: async () => ({
+      success: true,
+      limit: 300,
+      remaining: 299,
+      reset: Date.now() + 60_000,
+    }),
+  });
+});
+
+test.after(() => {
+  setApiRateLimitTestOverrides(null);
+});
 
 const validPatient = {
   firstName: "Synthetic",

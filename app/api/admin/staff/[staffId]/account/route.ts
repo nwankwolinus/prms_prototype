@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateSprint8Request, requireSprint8Role } from "@/lib/sprint8Authorization";
@@ -44,5 +45,5 @@ async function post(request: NextRequest, context: RouteContext): Promise<NextRe
   }
 }
 
-export const POST = withDemoWriterPermit(post);
-export const PATCH = withDemoWriterPermit(patch);
+export const POST = withProtectedApiRateLimit(withDemoWriterPermit(post));
+export const PATCH = withProtectedApiRateLimit(withDemoWriterPermit(patch));

@@ -35,6 +35,7 @@
  */
 
 import { NextResponse }    from "next/server";
+import { withPublicApiRateLimit } from "@/lib/apiRateLimit";
 import { successResponse } from "@/utils/apiResponse";
 import { AUTH_COOKIE_NAME } from "@/utils/constants";
 
@@ -48,7 +49,7 @@ import { AUTH_COOKIE_NAME } from "@/utils/constants";
  *
  * CC = 1
  */
-export async function POST(): Promise<NextResponse> {
+async function post(): Promise<NextResponse> {
   const response = successResponse("Logged out successfully.", null, 200);
 
   // Overwrite the auth cookie with an identical name but maxAge of 0.
@@ -63,3 +64,5 @@ export async function POST(): Promise<NextResponse> {
 
   return response;
 }
+
+export const POST = withPublicApiRateLimit(post, "public");

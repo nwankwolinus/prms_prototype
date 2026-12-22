@@ -3,22 +3,6 @@ import {
   extractTokenFromCookie,
   verifyToken,
 } from "@/lib/jwt";
-import type { TokenVerificationResult } from "@/lib/jwt";
-import {
-  checkRateLimit,
-  getClientIp,
-  getRateLimitHeaders,
-  isDemoResetLocked,
-  RateLimitCheck,
-  RateLimitPolicy,
-  RateLimitResult,
-} from "@/lib/rateLimit";
-import {
-  RateLimitConfigurationError,
-  RateLimitStorageUnavailableError,
-  type RateLimitDiagnosticCode,
-} from "@/lib/mongoRateLimitStore";
-import { isDemoMode } from "@/lib/demoMode";
 import { hasTrustedRequestOrigin } from "@/lib/requestOrigin";
 import {
   DEFAULT_REDIRECT,
@@ -28,17 +12,12 @@ import {
 
 const PUBLIC_ROUTES = ["/api/auth/login", "/api/auth/demo-login"];
 const AUTH_ONLY_ROUTES = [LOGIN_ROUTE];
-const LOGIN_API_ROUTE = "/api/auth/login";
-const DEMO_LOGIN_API_ROUTE = "/api/auth/demo-login";
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export interface ProxyDependencies {
-  rateLimit: RateLimitCheck;
-  getClientIp: (request: NextRequest) => string | null;
   extractTokenFromCookie: typeof extractTokenFromCookie;
   verifyToken: typeof verifyToken;
   hasTrustedRequestOrigin: typeof hasTrustedRequestOrigin;
-  demoResetLocked: typeof isDemoResetLocked;
 }
 
 function isPublicRoute(pathname: string): boolean {
@@ -68,115 +47,23 @@ function isStateChangingApiRequest(request: NextRequest): boolean {
   );
 }
 
-function isDemoStateChangingRequest(request: NextRequest): boolean {
-  return isDemoMode() && STATE_CHANGING_METHODS.has(request.method);
-}
-
-function runtimeEnvironment(): "netlify" | "other" {
-  return process.env.PRMS_NETLIFY_RUNTIME === "true" ||
-    process.env.NETLIFY === "true"
-    ? "netlify"
-    : "other";
-}
-
-function serviceUnavailableResponse(
-  code: RateLimitDiagnosticCode
-): NextResponse {
-  return NextResponse.json(
-    {
-      success: false,
-      message: "Rate-limit enforcement is unavailable.",
-      code,
-      data: null,
-    },
-    { status: 503 }
-  );
-}
-
-function clientIpUnavailableResponse(policy: RateLimitPolicy): NextResponse {
-  console.error("[rate-limit] trusted client IP unavailable", {
-    policy,
-    code: "CLIENT_IP_UNAVAILABLE",
-    runtime: runtimeEnvironment(),
-  });
-  return serviceUnavailableResponse("CLIENT_IP_UNAVAILABLE");
-}
-
-function rateLimitedResponse(result: RateLimitResult): NextResponse {
-  return NextResponse.json(
-    { success: false, message: "Too many requests. Please try again later.", data: null },
-    { status: 429, headers: getRateLimitHeaders(result) }
-  );
-}
-
-function handleRateLimitError(
-  policy: RateLimitPolicy,
-  error: unknown
-): NextResponse {
-  const configurationError = error instanceof RateLimitConfigurationError;
-  const storageUnavailable = error instanceof RateLimitStorageUnavailableError;
-  const code: RateLimitDiagnosticCode | undefined = configurationError
-    ? "RATE_LIMIT_CONFIGURATION_ERROR"
-    : storageUnavailable
-      ? "RATE_LIMIT_STORE_UNAVAILABLE"
-      : undefined;
-
-  console.error(
-    configurationError
-      ? "[rate-limit] configuration error"
-      : storageUnavailable
-        ? "[rate-limit] storage unavailable"
-        : "[rate-limit] internal enforcement error",
-    {
-      policy,
-      code,
-      errorName: error instanceof Error ? error.name : "UnknownError",
-      causeName:
-        error instanceof RateLimitConfigurationError ||
-        error instanceof RateLimitStorageUnavailableError
-          ? error.causeName
-          : undefined,
-      runtime: runtimeEnvironment(),
-    }
-  );
-  if (code) return serviceUnavailableResponse(code);
-  return NextResponse.json(
-    { success: false, message: "Rate-limit enforcement failed.", data: null },
-    { status: 500 }
-  );
-}
-
+/**
+ * Creates the Next.js proxy entrypoint for IP-independent boundary controls
+ * (CSRF/origin verification and session route gating).
+ *
+ * IP-based API rate limiting and demo reset checks run at the Serverless
+ * Route Handler boundary via `@/lib/apiRateLimit` so Netlify deployments
+ * receive verified `x-nf-client-connection-ip` ingress headers reliably.
+ */
 export function createProxy(
   overrides: Partial<ProxyDependencies> = {}
 ): (request: NextRequest) => Promise<NextResponse> {
   const dependencies: ProxyDependencies = {
-    rateLimit: checkRateLimit,
-    getClientIp: (request) => getClientIp(request, {
-      production: process.env.NODE_ENV === "production",
-      netlify:
-        process.env.PRMS_NETLIFY_RUNTIME === "true" ||
-        process.env.NETLIFY === "true" ||
-        request.headers.has("x-nf-client-connection-ip"),
-    }),
     extractTokenFromCookie,
     verifyToken,
     hasTrustedRequestOrigin,
-    demoResetLocked: isDemoResetLocked,
     ...overrides,
   };
-
-  async function enforceLimit(
-    policy: RateLimitPolicy,
-    identifier: string
-  ): Promise<NextResponse | null> {
-    let result: RateLimitResult;
-    try {
-      result = await dependencies.rateLimit(policy, identifier);
-    } catch (error) {
-      return handleRateLimitError(policy, error);
-    }
-    return result.success ? null : rateLimitedResponse(result);
-  }
 
   return async function proxy(request: NextRequest): Promise<NextResponse> {
     const { pathname } = request.nextUrl;
@@ -191,84 +78,6 @@ export function createProxy(
         { success: false, message: "Request origin is not allowed.", data: null },
         { status: 403 }
       );
-    }
-
-    if (isDemoStateChangingRequest(request)) {
-      const clientIp = dependencies.getClientIp(request);
-      if (!clientIp) {
-        return clientIpUnavailableResponse("demoMutation");
-      }
-
-      try {
-        if (await dependencies.demoResetLocked()) {
-          return NextResponse.json(
-            { success: false, message: "Demo reset is in progress. Try again shortly.", data: null },
-            { status: 503 }
-          );
-        }
-      } catch (error) {
-        return handleRateLimitError("demoMutation", error);
-      }
-
-      const token = dependencies.extractTokenFromCookie(request.headers.get("cookie"));
-      let verification: TokenVerificationResult | null = null;
-      if (token) verification = await dependencies.verifyToken(token);
-      const actorId = verification?.valid ? verification.payload.userId : "anonymous";
-      const demoMutationLimited = await enforceLimit(
-        "demoMutation",
-        `${actorId}:${clientIp}`
-      );
-      if (demoMutationLimited) return demoMutationLimited;
-    }
-
-    if (isApiRequest(pathname)) {
-      const clientIp = dependencies.getClientIp(request);
-      if (!clientIp) {
-        const policy: RateLimitPolicy =
-          pathname === DEMO_LOGIN_API_ROUTE
-            ? "demoLogin"
-            : pathname === LOGIN_API_ROUTE
-              ? "login"
-              : "generalApi";
-        return clientIpUnavailableResponse(policy);
-      }
-
-      if (pathname === LOGIN_API_ROUTE || pathname === DEMO_LOGIN_API_ROUTE) {
-        const loginLimited = await enforceLimit(
-          pathname === DEMO_LOGIN_API_ROUTE ? "demoLogin" : "login",
-          clientIp
-        );
-        if (loginLimited) return loginLimited;
-        const generalLimited = await enforceLimit("generalApi", clientIp);
-        if (generalLimited) return generalLimited;
-        return NextResponse.next();
-      }
-
-      if (isProtectedRoute(pathname)) {
-        const token = dependencies.extractTokenFromCookie(request.headers.get("cookie"));
-        let verification: TokenVerificationResult | null = null;
-        if (token) verification = await dependencies.verifyToken(token);
-
-        if (verification?.valid) {
-          const userLimited = await enforceLimit(
-            "authenticatedApi",
-            verification.payload.userId
-          );
-          if (userLimited) return userLimited;
-          const generalLimited = await enforceLimit("generalApi", clientIp);
-          if (generalLimited) return generalLimited;
-          return NextResponse.next();
-        }
-
-        const generalLimited = await enforceLimit("generalApi", clientIp);
-        if (generalLimited) return generalLimited;
-        return redirectTo(LOGIN_ROUTE, request);
-      }
-
-      const generalLimited = await enforceLimit("generalApi", clientIp);
-      if (generalLimited) return generalLimited;
-      if (isPublicRoute(pathname)) return NextResponse.next();
-      return NextResponse.next();
     }
 
     if (isPublicRoute(pathname)) return NextResponse.next();

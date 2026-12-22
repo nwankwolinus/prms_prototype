@@ -53,6 +53,7 @@
  *     (no result.success branch — none exists to check)
  */
 
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { getPatientReport } from "@/services/patientSearchService";
 import { successResponse, errorResponse } from "@/utils/apiResponse";
@@ -68,7 +69,7 @@ import { authorizePatientRequest, PATIENT_READ_ROLES } from "@/lib/patientAuthor
  *
  * CC = 2
  */
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function getHandler(request: NextRequest): Promise<NextResponse> {
   const authorizationError = await authorizePatientRequest(request, PATIENT_READ_ROLES);
   if (authorizationError) return authorizationError;
 
@@ -86,3 +87,5 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return errorResponse("An unexpected error occurred. Please try again.", 500);
   }
 }
+
+export const GET = withProtectedApiRateLimit(getHandler);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { withPublicApiRateLimit } from "@/lib/apiRateLimit";
 import { loginAsDemoRole } from "@/services/demoAuthService";
 import { isDemoMode } from "@/lib/demoMode";
 import { AUTH_COOKIE_OPTIONS } from "@/lib/authCookie";
@@ -11,7 +12,7 @@ const DemoLoginSchema = z.object({
   role: z.enum(UserRole),
 }).strict();
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function post(request: NextRequest): Promise<NextResponse> {
   if (!isDemoMode()) {
     return errorResponse("Demo sign-in is unavailable.", 404);
   }
@@ -39,3 +40,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return errorResponse("Demo sign-in is temporarily unavailable.", 503);
   }
 }
+
+export const POST = withPublicApiRateLimit(post, "demoLogin");

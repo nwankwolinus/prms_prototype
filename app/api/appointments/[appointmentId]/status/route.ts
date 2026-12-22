@@ -1,3 +1,4 @@
+import { withProtectedApiRateLimit } from "@/lib/apiRateLimit";
 import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -49,4 +50,4 @@ async function patch(
   }
 }
 
-export const PATCH = withDemoWriterPermit(patch);
+export const PATCH = withProtectedApiRateLimit(withDemoWriterPermit(patch));

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import mongoose, { Mongoose, Types } from "mongoose";
 import { NextRequest } from "next/server";
+import { setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
 import { UserRole } from "../types";
 import UserModel from "../models/User";
 
@@ -39,6 +40,15 @@ test("real demo route handlers refuse staff, accounts, charges, and deletes with
 
   process.env.DEMO_MODE = "true";
   process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/prms_demo";
+  setApiRateLimitTestOverrides({
+    demoResetLocked: async () => false,
+    rateLimit: async () => ({
+      success: true,
+      limit: 300,
+      remaining: 299,
+      reset: Date.now() + 60_000,
+    }),
+  });
 
   const permits = new Set<string>();
   const coordinationCollection = {
@@ -281,6 +291,7 @@ test("real demo route handlers refuse staff, accounts, charges, and deletes with
     (UserModel as unknown as { findById: unknown }).findById = previousFindById;
     mongoose.connect = previousConnect;
     global.mongooseCache = previousCache;
+    setApiRateLimitTestOverrides(null);
 
     if (previousDemoMode === undefined) delete process.env.DEMO_MODE;
     else process.env.DEMO_MODE = previousDemoMode;

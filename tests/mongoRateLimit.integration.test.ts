@@ -18,8 +18,8 @@ import {
   DemoWriterDrainTimeoutError,
   waitForDemoWritersToDrain,
 } from "../lib/rateLimit";
+import { createApiGuard } from "../lib/apiRateLimit";
 import { mongoDatabaseName } from "../lib/demoMode";
-import { createProxy } from "../proxy";
 import "../models/demoWriterGuard";
 
 const TEST_DATABASE_NAME = "prms_transaction_test";
@@ -356,21 +356,20 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     const previousDemoMode = process.env.DEMO_MODE;
     process.env.DEMO_MODE = "true";
     let notifyLockChecked: (() => void) | undefined;
-    let allowProxyToContinue: (() => void) | undefined;
+    let allowGuardToContinue: (() => void) | undefined;
     const lockChecked = new Promise<void>((resolve) => {
       notifyLockChecked = resolve;
     });
-    const proxyGate = new Promise<void>((resolve) => {
-      allowProxyToContinue = resolve;
+    const guardGate = new Promise<void>((resolve) => {
+      allowGuardToContinue = resolve;
     });
     const raceToken = `${prefix}:race-lock`;
-    const raceProxy = createProxy({
+    const raceGuard = createApiGuard({
       getClientIp: () => "203.0.113.99",
-      hasTrustedRequestOrigin: () => true,
       demoResetLocked: async () => {
         const locked = await store.isDemoResetLocked();
         notifyLockChecked?.();
-        await proxyGate;
+        await guardGate;
         return locked;
       },
       rateLimit: async () => ({
@@ -381,7 +380,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
       }),
     });
     try {
-      const mutationResponse = raceProxy(
+      const mutationResponse = raceGuard(
         new NextRequest("https://prms.example.test/api/auth/logout", {
           method: "POST",
           headers: {
@@ -389,21 +388,22 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
             "content-type": "application/json",
           },
           body: "{}",
-        })
+        }),
+        "public"
       );
       await lockChecked;
       assert.equal(await store.acquireDemoResetLock(raceToken, 30), true);
       ownedLockTokens.push(raceToken);
-      allowProxyToContinue?.();
+      allowGuardToContinue?.();
       const response = await mutationResponse;
-      assert.equal(response.status, 200);
+      assert.equal(response, null);
       assert.equal(
         await store.acquireDemoWritePermit(`${prefix}:past-proxy-closed-gate`, 30),
         false
       );
       assert.equal(await store.isDemoResetLocked(), true);
     } finally {
-      allowProxyToContinue?.();
+      allowGuardToContinue?.();
       await store.releaseDemoResetLock(raceToken);
       ownedLockTokens.splice(ownedLockTokens.indexOf(raceToken), 1);
       if (previousDemoMode === undefined) delete process.env.DEMO_MODE;
