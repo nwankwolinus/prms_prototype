@@ -5,6 +5,7 @@ import { DemoForm } from "@/components/landing/DemoForm";
 import { ScreenshotFrame } from "@/components/landing/ScreenshotFrame";
 import { ModuleLoop } from "@/components/landing/ModuleLoop";
 import { RoleSwitcher } from "@/components/landing/RoleSwitcher";
+import { PatientDay } from "@/components/landing/PatientDay";
 import { DEMO_URL, PHOTOGRAPHER_CREDIT } from "@/lib/landingConfig";
 
 export const metadata: Metadata = {
@@ -79,6 +80,7 @@ export default function LandingPage() {
         </div>
       </section>
       <ModuleLoop />
+      <PatientDay />
       <RoleSwitcher />
       <footer className="landing-footer">
         <span>PRMS · Hospital Management Solutions</span>

@@ -90,6 +90,17 @@ button, input, select { font: inherit; }
 .role-copy h3 { margin: 0 0 18px; font: 800 clamp(2rem, 4vw, 3.3rem)/1 var(--font-heading); }
 .role-copy h4 { margin: 16px 0 6px; color: #9f2d27; font-size: 1rem; }
 .role-copy ul { margin: 0; padding-left: 20px; color: #746c66; line-height: 1.7; }
+.patient-day { padding: clamp(64px, 9vw, 132px) max(6vw, 20px); background: #eef3ec; }
+.day-layout { display: grid; grid-template-columns: .9fr 1.1fr; align-items: start; gap: 7vw; max-width: 1180px; margin: 48px auto 0; }
+.day-timeline { list-style: none; padding: 0; margin: 0; border-left: 1px solid #d97757; }
+.day-step { position: relative; min-height: 145px; display: grid; grid-template-columns: 72px 1fr; gap: 18px; padding: 0 0 32px 24px; }
+.day-step::before { content: ""; position: absolute; left: -6px; top: 4px; width: 11px; height: 11px; border-radius: 50%; background: #9f2d27; }
+.day-step time { color: #9f2d27; font: 800 1.25rem var(--font-heading); }
+.day-step strong { font-size: 1rem; }
+.day-step p { margin: 6px 0 0; color: #746c66; line-height: 1.55; }
+.day-pinned { position: sticky; top: 104px; }
+.day-pinned [hidden] { display: none; }
+@media (max-width: 700px) { .day-layout { grid-template-columns: 1fr; } .day-pinned { position: static; } }
 .field-error { color: #9f2d27; font-weight: 600; }
 .form-success { padding: 20px; border-left: 4px solid #66836b; background: #eef3ec; font-weight: 700; }
 @media (max-width: 700px) {
