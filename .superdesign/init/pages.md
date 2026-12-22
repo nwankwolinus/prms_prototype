@@ -1,0 +1,267 @@
+# PRMS Page Dependency Trees
+
+## /
+Entry: `app/page.tsx`
+Dependencies:
+- app/page.tsx
+  - utils/constants.ts
+
+## /login
+Entry: `app/(auth)/login/page.tsx`
+Dependencies:
+- app/(auth)/login/page.tsx
+  - components/forms/LoginForm.tsx
+    - components/ui/Input.tsx
+    - components/ui/Button.tsx
+    - components/ui/Alert.tsx
+    - utils/constants.ts
+
+## /dashboard
+Entry: `app/dashboard/page.tsx`
+Dependencies:
+- app/dashboard/page.tsx
+  - lib/jwt.ts
+    - types/index.ts
+      - types/patient.ts
+      - types/clinicalEncounter.ts
+      - types/appointment.ts
+      - types/staff.ts
+        - types/index.ts
+      - types/pharmacy.ts
+      - types/laboratory.ts
+      - types/billing.ts
+    - utils/constants.ts
+  - services/patientSearchService.ts
+    - lib/mongodb.ts
+    - models/Patient.ts
+      - types/patient.ts
+      - utils/constants.ts
+    - types/patient.ts
+    - types/patientSearch.ts
+      - types/patient.ts
+    - types/patientDetail.ts
+      - types/patient.ts
+    - types/patient.ts
+    - types/patientReport.ts
+      - types/patient.ts
+  - types/index.ts
+  - types/patientReport.ts
+  - utils/constants.ts
+  - components/ui/Badge.tsx
+  - lib/currentUser.ts
+    - lib/mongodb.ts
+    - models/User.ts
+      - types/index.ts
+      - utils/constants.ts
+    - types/index.ts
+  - components/ui/Card.tsx
+
+## /dashboard/patients
+Entry: `app/dashboard/patients/page.tsx`
+Dependencies:
+- app/dashboard/patients/page.tsx
+  - components/ui/SearchInput.tsx
+  - components/ui/Input.tsx
+  - components/ui/Select.tsx
+  - components/ui/Button.tsx
+  - components/ui/Badge.tsx
+  - components/ui/Alert.tsx
+  - components/ui/Card.tsx
+  - components/ui/Skeleton.tsx
+  - components/ui/Table.tsx
+  - types/patientSearch.ts
+    - types/patient.ts
+  - components/ui/Pagination.tsx
+
+## /dashboard/patients/register
+Entry: `app/dashboard/patients/register/page.tsx`
+Dependencies:
+- app/dashboard/patients/register/page.tsx
+  - components/forms/PatientRegistrationForm.tsx
+    - components/ui/Input.tsx
+    - components/ui/Select.tsx
+    - components/ui/Textarea.tsx
+    - components/ui/Button.tsx
+    - components/ui/Alert.tsx
+    - components/ui/Badge.tsx
+    - types/patient.ts
+  - components/ui/Card.tsx
+
+## /dashboard/patients/[patientId]
+Entry: `app/dashboard/patients/[patientId]/page.tsx`
+Dependencies:
+- app/dashboard/patients/[patientId]/page.tsx
+  - components/ui/Button.tsx
+  - components/ui/Badge.tsx
+  - components/ui/Alert.tsx
+  - components/ui/Card.tsx
+  - components/ui/Skeleton.tsx
+  - components/ui/DeletePatientButton.tsx
+    - components/ui/Button.tsx
+    - components/ui/Modal.tsx
+    - components/ui/Alert.tsx
+  - types/patientDetail.ts
+    - types/patient.ts
+  - components/clinical/ClinicalEncountersPanel.tsx
+    - components/ui/Alert.tsx
+    - components/ui/Badge.tsx
+    - components/ui/Button.tsx
+    - components/ui/Card.tsx
+    - types/clinicalEncounter.ts
+    - types/index.ts
+      - types/patient.ts
+      - types/clinicalEncounter.ts
+      - types/appointment.ts
+      - types/staff.ts
+        - types/index.ts
+      - types/pharmacy.ts
+      - types/laboratory.ts
+      - types/billing.ts
+    - components/clinical/ClinicalRecordPanel.tsx
+      - components/ui/Alert.tsx
+      - components/clinical/ClinicalRecordSections.tsx
+        - components/ui/Button.tsx
+        - types/clinicalEncounter.ts
+      - types/clinicalEncounter.ts
+      - types/index.ts
+    - components/clinical/ClinicalHistoryPanel.tsx
+      - components/ui/Alert.tsx
+      - components/ui/Badge.tsx
+      - components/ui/Card.tsx
+      - components/clinical/ClinicalRecordSections.tsx
+      - types/clinicalEncounter.ts
+  - components/layout/DashboardRoleContext.tsx
+    - types/index.ts
+  - types/index.ts
+
+## /dashboard/appointments
+Entry: `app/dashboard/appointments/page.tsx`
+Dependencies:
+- app/dashboard/appointments/page.tsx
+  - components/appointments/AppointmentManagement.tsx
+    - components/ui/Alert.tsx
+    - components/ui/Badge.tsx
+    - components/ui/Button.tsx
+    - components/ui/Card.tsx
+    - components/ui/Input.tsx
+    - components/ui/Select.tsx
+    - components/layout/DashboardRoleContext.tsx
+      - types/index.ts
+        - types/patient.ts
+        - types/clinicalEncounter.ts
+        - types/appointment.ts
+        - types/staff.ts
+          - types/index.ts
+        - types/pharmacy.ts
+        - types/laboratory.ts
+        - types/billing.ts
+    - types/index.ts
+    - types/appointment.ts
+    - types/patientSearch.ts
+      - types/patient.ts
+
+## /dashboard/pharmacy
+Entry: `app/dashboard/pharmacy/page.tsx`
+Dependencies:
+- app/dashboard/pharmacy/page.tsx
+  - components/sprint8/PharmacyConsole.tsx
+    - components/ui/Alert.tsx
+    - components/ui/Button.tsx
+    - components/ui/Card.tsx
+    - components/layout/DashboardRoleContext.tsx
+      - types/index.ts
+        - types/patient.ts
+        - types/clinicalEncounter.ts
+        - types/appointment.ts
+        - types/staff.ts
+          - types/index.ts
+        - types/pharmacy.ts
+        - types/laboratory.ts
+        - types/billing.ts
+    - lib/pharmacyPolicy.ts
+      - types/pharmacy.ts
+      - types/pharmacy.ts
+    - types/index.ts
+    - types/pharmacy.ts
+  - lib/requireDashboardRole.ts
+    - lib/currentUser.ts
+      - lib/mongodb.ts
+      - models/User.ts
+        - types/index.ts
+        - utils/constants.ts
+      - types/index.ts
+    - lib/jwt.ts
+      - types/index.ts
+      - utils/constants.ts
+    - types/index.ts
+    - utils/constants.ts
+  - types/index.ts
+
+## /dashboard/laboratory
+Entry: `app/dashboard/laboratory/page.tsx`
+Dependencies:
+- app/dashboard/laboratory/page.tsx
+  - components/sprint8/LaboratoryConsole.tsx
+    - components/ui/Alert.tsx
+    - components/ui/Button.tsx
+    - components/ui/Card.tsx
+    - components/layout/DashboardRoleContext.tsx
+      - types/index.ts
+        - types/patient.ts
+        - types/clinicalEncounter.ts
+        - types/appointment.ts
+        - types/staff.ts
+          - types/index.ts
+        - types/pharmacy.ts
+        - types/laboratory.ts
+        - types/billing.ts
+    - types/clinicalEncounter.ts
+    - types/index.ts
+    - types/laboratory.ts
+  - lib/requireDashboardRole.ts
+    - lib/currentUser.ts
+      - lib/mongodb.ts
+      - models/User.ts
+        - types/index.ts
+        - utils/constants.ts
+      - types/index.ts
+    - lib/jwt.ts
+      - types/index.ts
+      - utils/constants.ts
+    - types/index.ts
+    - utils/constants.ts
+  - types/index.ts
+
+## /dashboard/billing
+Entry: `app/dashboard/billing/page.tsx`
+Dependencies:
+- app/dashboard/billing/page.tsx
+  - lib/requireDashboardRole.ts
+    - lib/currentUser.ts
+      - lib/mongodb.ts
+      - models/User.ts
+        - types/index.ts
+          - types/patient.ts
+          - types/clinicalEncounter.ts
+          - types/appointment.ts
+          - types/staff.ts
+            - types/index.ts
+          - types/pharmacy.ts
+          - types/laboratory.ts
+          - types/billing.ts
+        - utils/constants.ts
+      - types/index.ts
+    - lib/jwt.ts
+      - types/index.ts
+      - utils/constants.ts
+    - types/index.ts
+    - utils/constants.ts
+  - types/index.ts
+  - components/sprint9/BillingConsole.tsx
+    - components/ui/Alert.tsx
+    - components/ui/Button.tsx
+    - components/ui/Card.tsx
+    - components/layout/DashboardRoleContext.tsx
+      - types/index.ts
+    - types/billing.ts
+    - types/index.ts

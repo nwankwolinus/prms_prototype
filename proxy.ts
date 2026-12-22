@@ -163,9 +163,15 @@ export function createProxy(
       return NextResponse.next();
     }
 
+    const token = dependencies.extractTokenFromCookie(request.headers.get("cookie"));
+    if (pathname === "/") {
+      if (token && (await dependencies.verifyToken(token)).valid) {
+        return redirectTo(DEFAULT_REDIRECT, request);
+      }
+      return NextResponse.next();
+    }
     if (isPublicRoute(pathname)) return NextResponse.next();
 
-    const token = dependencies.extractTokenFromCookie(request.headers.get("cookie"));
     if (isAuthOnlyRoute(pathname)) {
       if (token && (await dependencies.verifyToken(token)).valid) {
         return redirectTo(DEFAULT_REDIRECT, request);
