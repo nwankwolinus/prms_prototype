@@ -29,7 +29,7 @@ export const LANDING_ROLES: Record<UserRole, { label: string; screenshotId: stri
     can: [
       { text: "Manage staff accounts and roles.", check: { policy: "sprint8", operation: "administration" } },
       { text: "Set up service charges.", check: { policy: "billing", operation: "serviceCharges.manage" } },
-      { text: "Read clinical records and reports.", check: { policy: "clinical-read" } },
+      { text: "Read clinical records.", check: { policy: "clinical-read" } },
     ],
     cant: [
       { text: "Create or change appointments.", check: { policy: "appointment", operation: "create" } },
@@ -53,7 +53,7 @@ export const LANDING_ROLES: Record<UserRole, { label: string; screenshotId: stri
     can: [
       { text: "Register patients.", check: { policy: "patient-create" } },
       { text: "Create and reschedule appointments.", check: { policy: "appointment", operation: "create" } },
-      { text: "Issue invoices and record payments.", check: { policy: "billing", operation: "payments.record" } },
+      { text: "Record payments.", check: { policy: "billing", operation: "payments.record" } },
     ],
     cant: [
       { text: "Read or update clinical records.", check: { policy: "clinical-read" } },
