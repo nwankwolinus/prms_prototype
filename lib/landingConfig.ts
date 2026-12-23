@@ -84,7 +84,7 @@ export const LANDING_ROLES: Record<UserRole, { label: string; screenshotId: stri
   },
 };
 
-export const DEMO_URL = "https://prms-demo.netlify.app";
+export const DEMO_LOGIN_PATH = "/login";
 export const PHOTOGRAPHER_CREDIT = "<photographer name>";
 export const WHATSAPP_URL = process.env.NEXT_PUBLIC_WHATSAPP_URL || undefined;
 

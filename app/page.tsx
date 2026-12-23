@@ -8,7 +8,7 @@ import { RoleSwitcher } from "@/components/landing/RoleSwitcher";
 import { PatientDay } from "@/components/landing/PatientDay";
 import { LandingFaq } from "@/components/landing/LandingFaq";
 import { FloatingContact } from "@/components/landing/FloatingContact";
-import { DEMO_URL, PHOTOGRAPHER_CREDIT } from "@/lib/landingConfig";
+import { DEMO_LOGIN_PATH, PHOTOGRAPHER_CREDIT } from "@/lib/landingConfig";
 import { LANDING_SCREENSHOTS } from "@/lib/landingConfig";
 import { getLandingScreenshotAvailability } from "@/lib/landingAssets";
 
@@ -19,7 +19,6 @@ export const metadata: Metadata = {
     title: "PRMS | Connected hospital care",
     description: "Every patient journey. One connected system for hospital care.",
     type: "website",
-    url: DEMO_URL,
   },
 };
 
@@ -38,7 +37,7 @@ export default function LandingPage() {
               Records, clinical care, appointments, pharmacy, laboratory and billing in one role-based platform.
             </p>
             <div className="hero-actions">
-              <a className="button button-orange" href={DEMO_URL} target="_blank" rel="noreferrer">Try the Live Demo</a>
+              <a className="button button-orange" href={DEMO_LOGIN_PATH}>Try the Live Demo</a>
               <a className="button button-outline" href="#demo">Book a Demo</a>
             </div>
             <a className="text-link" href="#features">Explore features ↓</a>
@@ -98,7 +97,7 @@ export default function LandingPage() {
         <p className="eyebrow">PRMS</p>
         <h2>Ready to bring your hospital together?</h2>
         <p>Explore the PRMS live demo with sample data.</p>
-        <a className="button closing-button" href={DEMO_URL} target="_blank" rel="noreferrer">Try the Live Demo</a>
+        <a className="button closing-button" href={DEMO_LOGIN_PATH}>Try the Live Demo</a>
       </section>
       <footer className="landing-footer">
         <a className="footer-brand" href="#top"><span aria-hidden="true">⌁</span> PRMS</a>

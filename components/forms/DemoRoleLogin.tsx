@@ -58,6 +58,7 @@ export default function DemoRoleLogin() {
             isLoading={activeRole === role}
             disabled={activeRole !== null}
             onClick={() => void tryRole(role)}
+            className="min-h-[44px] min-w-0 whitespace-normal break-words [overflow-wrap:anywhere] text-center leading-tight"
           >
             Try as {label}
           </Button>
