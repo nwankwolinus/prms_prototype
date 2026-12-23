@@ -38,7 +38,7 @@ test("every published role permission matches its real policy", () => {
 function proxyForTest() {
   const verification: TokenVerificationResult = { valid: true, payload: { userId: "u1", email: "user@example.test", role: UserRole.ADMIN } };
   const invalidVerification: TokenVerificationResult = { valid: false, payload: null };
-  return createProxy({ rateLimit: async () => ({ success: true, limit: 100, remaining: 99, reset: Date.now() + 60_000 }), getClientIp: () => "203.0.113.5", verifyToken: async (token) => token === "valid" ? verification : invalidVerification, extractTokenFromCookie: (cookie) => cookie?.includes("session=valid") ? "valid" : null });
+  return createProxy({ verifyToken: async (token) => token === "valid" ? verification : invalidVerification, extractTokenFromCookie: (cookie) => cookie?.includes("session=valid") ? "valid" : null });
 }
 
 test("root is public to guests and redirects verified users to dashboard", async () => {
