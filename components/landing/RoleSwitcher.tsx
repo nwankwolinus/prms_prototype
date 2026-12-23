@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { UserRole } from "@/types";
 import { LANDING_ROLES } from "@/lib/landingConfig";
+import { LANDING_SCREENSHOTS } from "@/lib/landingConfig";
 import { ScreenshotFrame } from "@/components/landing/ScreenshotFrame";
 
 const roleOrder = [
@@ -13,7 +14,7 @@ const roleOrder = [
   UserRole.LABORATORY_TECHNICIAN,
 ] as const;
 
-export function RoleSwitcher() {
+export function RoleSwitcher({ screenshotAvailability }: { screenshotAvailability: Record<string, boolean> }) {
   const [activeRole, setActiveRole] = useState<UserRole>(UserRole.ADMIN);
   const selected = LANDING_ROLES[activeRole];
 
@@ -61,7 +62,7 @@ export function RoleSwitcher() {
         className="role-panel"
         tabIndex={0}
       >
-        <ScreenshotFrame id={selected.screenshotId} label={`${selected.label} workspace`} />
+        <ScreenshotFrame screenshot={LANDING_SCREENSHOTS.find((item) => item.id === selected.screenshotId)!} exists={screenshotAvailability[selected.screenshotId] ?? false} label={`${selected.label} workspace`} />
         <div className="role-copy">
           <h3>{selected.label}</h3>
           <h4>Can</h4>

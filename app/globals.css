@@ -101,6 +101,25 @@ button, input, select { font: inherit; }
 .day-pinned { position: sticky; top: 104px; }
 .day-pinned [hidden] { display: none; }
 @media (max-width: 700px) { .day-layout { grid-template-columns: 1fr; } .day-pinned { position: static; } }
+.built-section { padding: clamp(54px, 8vw, 110px) max(6vw, 20px); background: #fffaf6; }
+.built-section h2, .closing-section h2, .faq-section h2 { max-width: 850px; margin: 12px 0 28px; font: 800 clamp(2.6rem, 6vw, 5rem)/.98 var(--font-heading); letter-spacing: -.04em; }
+.built-names { display: flex; flex-wrap: wrap; gap: clamp(30px, 8vw, 120px); padding-top: 24px; border-top: 1px solid #e9ded7; font: 750 clamp(1.7rem, 3.5vw, 2.8rem) var(--font-heading); }
+.faq-section { padding: clamp(56px, 8vw, 120px) max(6vw, 20px); background: #eef3ec; }
+.faq-list { max-width: 850px; margin-left: 8%; border-top: 1px solid #e9ded7; }
+.faq-item { border-bottom: 1px solid #e9ded7; }
+.faq-item h3 { margin: 0; }
+.faq-item button { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; min-height: 62px; padding: 14px 0; border: 0; background: transparent; text-align: left; font: 700 1.15rem var(--font-heading); cursor: pointer; }
+.faq-chevron { color: #9f2d27; font-size: 1.5rem; transition: transform .2s ease; }
+.faq-chevron.is-open { transform: rotate(180deg); }
+.faq-answer { padding: 0 32px 18px 0; color: #746c66; line-height: 1.6; }
+.closing-section { padding: clamp(68px, 10vw, 150px) max(6vw, 20px); background: #9f2d27; color: #fffaf6; }
+.closing-section > p:not(.eyebrow) { font-size: 1.1rem; }
+.closing-button { margin-top: 18px; color: #9f2d27; background: #fffaf6; }
+.floating-contact { position: fixed; z-index: 30; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; justify-content: space-between; align-items: end; pointer-events: none; }
+.floating-contact a { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 16px; border-radius: 999px; color: #fffaf6; background: #9f2d27; text-decoration: none; font-weight: 750; box-shadow: 0 6px 18px #29252233; }
+.floating-contact .floating-whatsapp { background: #66836b; }
+@media (max-width: 700px) { .faq-list { margin-left: 0; } .landing-footer { padding-bottom: max(88px, calc(72px + env(safe-area-inset-bottom))); } }
+@media (prefers-reduced-motion: reduce) { .faq-chevron { transition: none; } }
 .field-error { color: #9f2d27; font-weight: 600; }
 .form-success { padding: 20px; border-left: 4px solid #66836b; background: #eef3ec; font-weight: 700; }
 @media (max-width: 700px) {

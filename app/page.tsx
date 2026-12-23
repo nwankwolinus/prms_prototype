@@ -6,7 +6,11 @@ import { ScreenshotFrame } from "@/components/landing/ScreenshotFrame";
 import { ModuleLoop } from "@/components/landing/ModuleLoop";
 import { RoleSwitcher } from "@/components/landing/RoleSwitcher";
 import { PatientDay } from "@/components/landing/PatientDay";
+import { LandingFaq } from "@/components/landing/LandingFaq";
+import { FloatingContact } from "@/components/landing/FloatingContact";
 import { DEMO_URL, PHOTOGRAPHER_CREDIT } from "@/lib/landingConfig";
+import { LANDING_SCREENSHOTS } from "@/lib/landingConfig";
+import { getLandingScreenshotAvailability } from "@/lib/landingAssets";
 
 export const metadata: Metadata = {
   title: "PRMS | Connected hospital care",
@@ -20,6 +24,8 @@ export const metadata: Metadata = {
 };
 
 export default function LandingPage() {
+  const screenshotAvailability = getLandingScreenshotAvailability();
+  const screenshot = (id: string) => LANDING_SCREENSHOTS.find((item) => item.id === id)!;
   return (
     <main className="landing">
       <LandingHeader />
@@ -63,29 +69,44 @@ export default function LandingPage() {
         <div className="watch-rows">
           <article className="watch-row">
             <div><span className="oversized-number">01</span><h3>A doctor’s time is protected</h3><p>PRMS refuses an appointment when that doctor already has an overlapping booking.</p></div>
-            <ScreenshotFrame id="double-booking-refused" label="Appointment conflict refused" />
+            <ScreenshotFrame screenshot={screenshot("double-booking-refused")} exists={screenshotAvailability["double-booking-refused"]} label="Appointment conflict refused" />
           </article>
           <article className="watch-row watch-row-reverse">
             <div><span className="oversized-number">02</span><h3>Payment records in Billing</h3><p>Payment records show amount, method and invoice allocation.</p></div>
-            <ScreenshotFrame id="invoice-payments" label="Billing screen payment records" />
+            <ScreenshotFrame screenshot={screenshot("invoice-payments")} exists={screenshotAvailability["invoice-payments"]} label="Billing screen payment records" />
           </article>
           <article className="watch-row">
             <div><span className="oversized-number">03</span><h3>Lab results are recorded against requests</h3><p>A laboratory technician can record observations and a result narrative for a request.</p></div>
-            <ScreenshotFrame id="lab-result-entry" label="Laboratory result entry" />
+            <ScreenshotFrame screenshot={screenshot("lab-result-entry")} exists={screenshotAvailability["lab-result-entry"]} label="Laboratory result entry" />
           </article>
           <article className="watch-row watch-row-reverse">
             <div><span className="oversized-number">04</span><h3>Clinical records are role checked</h3><p>Doctors and administrators can view clinical encounter records, subject to the record’s access rules.</p></div>
-            <ScreenshotFrame id="patient-record" label="Patient record view" />
+            <ScreenshotFrame screenshot={screenshot("patient-record")} exists={screenshotAvailability["patient-record"]} label="Patient record view" />
           </article>
         </div>
       </section>
       <ModuleLoop />
-      <PatientDay />
-      <RoleSwitcher />
+      <PatientDay screenshotAvailability={screenshotAvailability} />
+      <RoleSwitcher screenshotAvailability={screenshotAvailability} />
+      <section className="built-section" aria-labelledby="built-title">
+        <p className="eyebrow">Built with</p>
+        <h2 id="built-title">Tools behind the work.</h2>
+        <div className="built-names"><span>Next.js</span><span>TypeScript</span><span>MongoDB</span></div>
+      </section>
+      <LandingFaq />
+      <section className="closing-section">
+        <p className="eyebrow">PRMS</p>
+        <h2>Ready to bring your hospital together?</h2>
+        <p>Explore the PRMS live demo with sample data.</p>
+        <a className="button closing-button" href={DEMO_URL} target="_blank" rel="noreferrer">Try the Live Demo</a>
+      </section>
       <footer className="landing-footer">
-        <span>PRMS · Hospital Management Solutions</span>
+        <a className="footer-brand" href="#top"><span aria-hidden="true">⌁</span> PRMS</a>
+        <span>Hospital Management Solutions</span>
         <span>Clinician photo: {PHOTOGRAPHER_CREDIT}, Unsplash</span>
+        <a href="#top">Back to top ↑</a>
       </footer>
+      <FloatingContact />
     </main>
   );
 }

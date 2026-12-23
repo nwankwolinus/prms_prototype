@@ -5,6 +5,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { ScreenshotFrame } from "@/components/landing/ScreenshotFrame";
+import { LANDING_SCREENSHOTS } from "@/lib/landingConfig";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -18,7 +19,7 @@ const steps = [
   { time: "17:00", role: "Administrator", action: "Reviews the management report.", shot: "dashboard", label: "Management report" },
 ];
 
-export function PatientDay() {
+export function PatientDay({ screenshotAvailability }: { screenshotAvailability: Record<string, boolean> }) {
   const root = useRef<HTMLElement>(null);
   useGSAP(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -55,7 +56,7 @@ export function PatientDay() {
         <div className="day-pinned" aria-label="Workflow screenshots">
           {steps.map((step, index) => (
             <div key={step.time} data-day-frame hidden={index !== 0}>
-              <ScreenshotFrame id={step.shot} label={step.label} />
+              <ScreenshotFrame screenshot={LANDING_SCREENSHOTS.find((item) => item.id === step.shot)!} exists={screenshotAvailability[step.shot] ?? false} label={step.label} />
             </div>
           ))}
         </div>
