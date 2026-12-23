@@ -48,8 +48,8 @@ export default function DemoRoleLogin() {
       <h3 className="text-sm font-semibold text-slate-900">Explore a role</h3>
       <p className="mt-1 text-xs text-slate-600">No password is needed for demo access.</p>
       {error && <div className="mt-3"><Alert variant="error">{error}</Alert></div>}
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {DEMO_ROLES.map(({ role, label }) => (
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {DEMO_ROLES.map(({ role, label }, index) => (
           <Button
             key={role}
             type="button"
@@ -58,7 +58,7 @@ export default function DemoRoleLogin() {
             isLoading={activeRole === role}
             disabled={activeRole !== null}
             onClick={() => void tryRole(role)}
-            className="min-h-[44px] min-w-0 whitespace-normal break-words [overflow-wrap:anywhere] text-center leading-tight"
+            className={`h-auto min-h-11 min-w-0 px-3 py-2 whitespace-normal text-center leading-tight [overflow-wrap:anywhere]${index === DEMO_ROLES.length - 1 && DEMO_ROLES.length % 2 === 1 ? " col-span-2" : ""}`}
           >
             Try as {label}
           </Button>
