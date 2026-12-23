@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "targets": {
+    "/dashboard": {
+      "targetKind": "existing-ui",
+      "projectId": "8b51dcd5-f8d2-4bd0-88a4-f9177275cf16",
+      "baselineDraftId": "507e5a2e-f46e-449e-80a3-aefc5b2cfbee",
+      "activeDraftId": "cf1a2c94-d802-44a8-ba34-3cb76f9c2657",
+      "designSystemPath": ".superdesign/design-system.md",
+      "referenceIds": [],
+      "contextFiles": [
+        ".superdesign/design-system.md",
+        "app/dashboard/page.tsx:280:509",
+        "components/layout/DashboardShell.tsx:220:681",
+        ".superdesign/init/theme.md"
+      ],
+      "fingerprints": {
+        ".superdesign/design-system.md": "8af010b327c1ab2c867ea52c71232f6273109f7a79e5b2c8a80548a69821fb59",
+        "app/dashboard/page.tsx": "39c2fc71099e9f59a328a8214d709138f872bcae8456518bb1b3324ac51b5350",
+        "components/layout/DashboardShell.tsx": "c8d7bbc9e4d636852f524570c9875d6b4246ccacd4ea98f031054505d420efa5",
+        ".superdesign/init/theme.md": "cc6d74f4e8e81a0ef8ac6e5e026daea6a31be6a04cda20c48cdc32d95bede3e9"
+      },
+      "components": [
+        {
+          "name": "DashboardSidebar",
+          "id": "15cf85a2-a05f-4715-85fd-f9ecadeb1d13",
+          "sourcePath": "components/layout/DashboardShell.tsx"
+        }
+      ],
+      "drafts": {
+        "507e5a2e-f46e-449e-80a3-aefc5b2cfbee": {
+          "title": "PRMS Dashboard — Faithful Baseline",
+          "visualDirection": "faithful reproduction",
+          "currentVersion": 1
+        },
+        "cf1a2c94-d802-44a8-ba34-3cb76f9c2657": {
+          "title": "PRMS Premium Clinical Enterprise Dashboard",
+          "visualDirection": "clinical navy, restrained enterprise dashboard",
+          "parentDraftId": "507e5a2e-f46e-449e-80a3-aefc5b2cfbee",
+          "currentVersion": 2
+        }
+      },
+      "updatedAt": "2026-12-11T17:30:00+01:00"
+    }
+  }
+}

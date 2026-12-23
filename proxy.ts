@@ -80,9 +80,14 @@ export function createProxy(
       );
     }
 
-    if (isPublicRoute(pathname)) return NextResponse.next();
-
     const token = dependencies.extractTokenFromCookie(request.headers.get("cookie"));
+    if (pathname === "/") {
+      if (token && (await dependencies.verifyToken(token)).valid) {
+        return redirectTo(DEFAULT_REDIRECT, request);
+      }
+      return NextResponse.next();
+    }
+    if (isPublicRoute(pathname)) return NextResponse.next();
     if (isAuthOnlyRoute(pathname)) {
       if (token && (await dependencies.verifyToken(token)).valid) {
         return redirectTo(DEFAULT_REDIRECT, request);
@@ -105,3 +110,4 @@ export const proxy = createProxy();
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };
+

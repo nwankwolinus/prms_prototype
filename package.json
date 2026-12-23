@@ -20,7 +20,9 @@
     "test:sprint9": "tsx --env-file=.env.local --test tests/sprint9.test.ts",
     "test:sprint9:integration": "tsx --env-file=.env.local --test tests/sprint9.integration.test.ts",
     "migrate:clinical-encounter-revisions": "tsx scripts/migrateClinicalEncounterRevision.ts",
-    "demo:reset": "tsx --env-file=.env.local scripts/resetDemoDatabase.ts"
+    "demo:reset": "tsx --env-file=.env.local scripts/resetDemoDatabase.ts",
+    "test:landing": "tsx --env-file=.env.local --test tests/landing.test.ts",
+    "check:landing-assets": "tsx scripts/checkLandingAssets.ts"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -33,7 +35,9 @@
     "next": "16.2.9",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "zod": "^4.4.3"
+    "zod": "^4.4.3",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1"
   },
   "devDependencies": {
     "@babel/core": "^8.0.1",
