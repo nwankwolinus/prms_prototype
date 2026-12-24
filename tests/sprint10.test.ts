@@ -63,6 +63,45 @@ test("Sprint 10 login route rejects unknown fields before authentication", async
   assert.equal(response.status, 400);
 });
 
+test("login diagnostics expose safe stage outcomes and final status only", async () => {
+  const originalInfo = console.info;
+  const events: string[] = [];
+  console.info = (...values: unknown[]) => { events.push(values.join(" ")); };
+  try {
+    const handler = createLoginPost({
+      getIp: () => "198.51.100.8",
+      getStore: async () => ({
+        consumeIpAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() + 60_000 }),
+        recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() + 60_000 }),
+        resetAccountFailures: async () => undefined,
+      }),
+      authenticate: async () => ({
+        success: false,
+        message: "Invalid email or password.",
+      }),
+    });
+    const response = await handler(new NextRequest("http://localhost/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "diagnostic-secret@example.test", password: "diagnostic-password" }),
+    }));
+    assert.equal(response.status, 401);
+  } finally {
+    console.info = originalInfo;
+  }
+
+  const output = events.join("\n");
+  for (const stage of [
+    "handler_entry",
+    "client_ip_resolution",
+    "login_attempt_store_connection",
+    "authentication_service",
+    "final_response_status",
+  ]) assert.match(output, new RegExp(stage));
+  assert.match(output, /\"status\":401/);
+  assert.doesNotMatch(output, /diagnostic-secret@example\.test|diagnostic-password|198\.51\.100\.8/);
+});
+
 test("Sprint 10 origin policy accepts only the configured request origin", () => {
   const matchingRequest = new Request("https://prms.example.test/api/patients", {
     method: "POST",

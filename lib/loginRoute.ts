@@ -30,49 +30,87 @@ interface LoginRouteDependencies {
 
 export function createLoginPost(dependencies: LoginRouteDependencies) {
   return async function POST(request: NextRequest): Promise<NextResponse> {
+    const requestStartedAt = Date.now();
+    let authenticationStartedAt: number | undefined;
+    const logStage = (stage: string, outcome: "started" | "success" | "failure" | "complete", startedAt?: number) => {
+      console.info(JSON.stringify({
+        event: "login_diagnostic",
+        stage,
+        outcome,
+        elapsedMs: startedAt === undefined ? 0 : Date.now() - startedAt,
+      }));
+    };
+    const finish = (response: NextResponse): NextResponse => {
+      console.info(JSON.stringify({
+        event: "login_diagnostic",
+        stage: "final_response_status",
+        outcome: response.status >= 500 ? "failure" : "success",
+        elapsedMs: Date.now() - requestStartedAt,
+        status: response.status,
+      }));
+      return response;
+    };
+    logStage("handler_entry", "success");
     try {
       const body: unknown = await request.json();
       const parsed = LoginRequestSchema.safeParse(body);
-      if (!parsed.success) return errorResponse("Login details are invalid.", 400);
+      if (!parsed.success) return finish(errorResponse("Login details are invalid.", 400));
 
-      const ip = dependencies.getIp(request);
+      let ip: string | null;
+      const ipStartedAt = Date.now();
+      try {
+        ip = dependencies.getIp(request);
+      } catch {
+        logStage("client_ip_resolution", "failure", ipStartedAt);
+        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+      }
+      logStage("client_ip_resolution", ip ? "success" : "failure", ipStartedAt);
       if (!ip) {
-        return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
+        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
       }
       let store: LoginAttemptStore;
       let ipLimit: Awaited<ReturnType<LoginAttemptStore["consumeIpAttempt"]>>;
+      const storeStartedAt = Date.now();
       try {
+        logStage("login_attempt_store_connection", "started");
         store = await dependencies.getStore();
+        logStage("login_attempt_store_connection", "success", storeStartedAt);
+      } catch {
+        logStage("login_attempt_store_connection", "failure", storeStartedAt);
+        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+      }
+      try {
         ipLimit = await store.consumeIpAttempt(ip);
       } catch {
-        console.error("[POST /api/auth/login] login limiter store is down");
-        return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
+        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
       }
       if (!ipLimit.allowed) {
         const response = errorResponse(TOO_MANY_ATTEMPTS_MESSAGE, 429);
         response.headers.set("Retry-After", String(Math.max(1, Math.ceil((ipLimit.resetAt - Date.now()) / 1000))));
-        return response;
+        return finish(response);
       }
 
+      authenticationStartedAt = Date.now();
+      logStage("authentication_service", "started");
       const result = await dependencies.authenticate(parsed.data);
+      logStage("authentication_service", "success", authenticationStartedAt);
+      authenticationStartedAt = undefined;
       if (!result.success) {
         let accountLimit: Awaited<ReturnType<LoginAttemptStore["recordFailedAccountAttempt"]>>;
         try {
           accountLimit = await store.recordFailedAccountAttempt(parsed.data.email);
         } catch {
-          console.error("[POST /api/auth/login] login limiter store is down");
-          return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
+          return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
         }
-        return accountLimit.allowed
+        return finish(accountLimit.allowed
           ? errorResponse(INVALID_CREDENTIALS_MESSAGE, 401)
-          : errorResponse(TOO_MANY_ATTEMPTS_MESSAGE, 429);
+          : errorResponse(TOO_MANY_ATTEMPTS_MESSAGE, 429));
       }
 
       try {
         await store.resetAccountFailures(parsed.data.email);
       } catch {
-        console.error("[POST /api/auth/login] login limiter store is down");
-        return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
+        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
       }
 
       const response = successResponse<LoginResponseData>(
@@ -81,14 +119,16 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
         200
       );
       response.cookies.set(AUTH_COOKIE_NAME, result.token, COOKIE_CONFIG);
-      return response;
+      return finish(response);
     } catch (error) {
-      if (isMalformedJsonError(error)) {
-        return errorResponse("Request body must be valid JSON.", 400);
+      if (authenticationStartedAt !== undefined) {
+        logStage("authentication_service", "failure", authenticationStartedAt);
       }
-      console.error("[POST /api/auth/login] authentication failed unexpectedly");
+      if (isMalformedJsonError(error)) {
+        return finish(errorResponse("Request body must be valid JSON.", 400));
+      }
       void error;
-      return errorResponse("An unexpected error occurred. Please try again.", 500);
+      return finish(errorResponse("An unexpected error occurred. Please try again.", 500));
     }
   };
 }

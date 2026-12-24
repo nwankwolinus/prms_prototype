@@ -31,6 +31,15 @@ function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function logStoreStage(stage: string, outcome: "started" | "success" | "failure", startedAt?: number): void {
+  console.info(JSON.stringify({
+    event: "login_diagnostic",
+    stage,
+    outcome,
+    elapsedMs: startedAt === undefined ? 0 : Date.now() - startedAt,
+  }));
+}
+
 export function normalizeLoginIdentifier(identifier: string): string {
   return identifier.trim().toLowerCase();
 }
@@ -43,9 +52,15 @@ export class MongoLoginAttemptStore implements LoginAttemptStore {
   private async collection(): Promise<Collection<LoginCounterDocument>> {
     const collection = this.database.collection<LoginCounterDocument>(LOGIN_RATE_LIMIT_COLLECTION);
     if (!this.indexPromise) {
+      const startedAt = Date.now();
+      logStoreStage("login_ttl_index", "started");
       this.indexPromise = collection.createIndex(
         { expiresAt: 1 },
         { expireAfterSeconds: 0, name: LOGIN_RATE_LIMIT_TTL_INDEX }
+      );
+      void this.indexPromise.then(
+        () => logStoreStage("login_ttl_index", "success", startedAt),
+        () => logStoreStage("login_ttl_index", "failure", startedAt)
       );
     }
     try {
@@ -80,19 +95,31 @@ export class MongoLoginAttemptStore implements LoginAttemptStore {
         },
       }];
     let result: LoginCounterDocument | null;
+    const startedAt = Date.now();
+    logStoreStage("login_atomic_counter", "started");
     try {
       result = await collection.findOneAndUpdate(
         { _id: key }, updatePipeline, { upsert: true, returnDocument: "after" }
       );
     } catch (error) {
-      if (!(error && typeof error === "object" && "code" in error && error.code === 11000)) throw error;
-      result = await collection.findOneAndUpdate(
-        { _id: key }, updatePipeline, { returnDocument: "after" }
-      );
+      if (!(error && typeof error === "object" && "code" in error && error.code === 11000)) {
+        logStoreStage("login_atomic_counter", "failure", startedAt);
+        throw error;
+      }
+      try {
+        result = await collection.findOneAndUpdate(
+          { _id: key }, updatePipeline, { returnDocument: "after" }
+        );
+      } catch (retryError) {
+        logStoreStage("login_atomic_counter", "failure", startedAt);
+        throw retryError;
+      }
     }
     if (!result || !Array.isArray(result.events) || result.events.length === 0) {
+      logStoreStage("login_atomic_counter", "failure", startedAt);
       throw new Error("Login rate-limit counter returned an invalid result.");
     }
+    logStoreStage("login_atomic_counter", "success", startedAt);
     const oldest = result.events.reduce((a, b) => a.getTime() < b.getTime() ? a : b);
     return {
       allowed: result.accepted,
