@@ -21,7 +21,6 @@ import {
 
 const PUBLIC_ROUTES = ["/api/auth/login"];
 const AUTH_ONLY_ROUTES = [LOGIN_ROUTE];
-const LOGIN_API_ROUTE = "/api/auth/login";
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 export interface ProxyDependencies {
@@ -122,18 +121,12 @@ export function createProxy(
     }
 
     if (isApiRequest(pathname)) {
+      // Public auth routes enforce their own endpoint-specific protection.
+      if (isPublicRoute(pathname)) return NextResponse.next();
       const clientIp = dependencies.getClientIp(request);
       if (!clientIp) {
         console.error("[rate-limit] trusted client IP unavailable");
         return serviceUnavailableResponse();
-      }
-
-      if (pathname === LOGIN_API_ROUTE) {
-        const loginLimited = await enforceLimit("login", clientIp);
-        if (loginLimited) return loginLimited;
-        const generalLimited = await enforceLimit("generalApi", clientIp);
-        if (generalLimited) return generalLimited;
-        return NextResponse.next();
       }
 
       if (isProtectedRoute(pathname)) {
@@ -159,7 +152,6 @@ export function createProxy(
 
       const generalLimited = await enforceLimit("generalApi", clientIp);
       if (generalLimited) return generalLimited;
-      if (isPublicRoute(pathname)) return NextResponse.next();
       return NextResponse.next();
     }
 

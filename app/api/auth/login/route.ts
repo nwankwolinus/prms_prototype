@@ -48,6 +48,12 @@ import { successResponse, errorResponse, isMalformedJsonError } from "@/utils/ap
 import { AUTH_COOKIE_NAME }          from "@/utils/constants";
 import { PublicUser }                from "@/types";
 import { LoginRequestSchema } from "@/types/auth";
+import { getClientIp } from "@/lib/rateLimit";
+import {
+  getLoginAttemptStore,
+  LoginAttemptStore,
+} from "@/lib/loginRateLimit";
+import type { AuthResult } from "@/services/authService";
 
 // ─── Cookie Configuration ─────────────────────────────────────────────────────
 
@@ -63,6 +69,10 @@ const COOKIE_CONFIG = {
   maxAge:   8 * 60 * 60, // 8 hours in seconds — matches JWT expiry in lib/jwt.ts
   path:     "/",         // Cookie is sent with every request to this domain
 } as const;
+
+const INVALID_CREDENTIALS_MESSAGE = "Invalid email or password.";
+const TOO_MANY_ATTEMPTS_MESSAGE = "Too many attempts, try again later";
+const LIMITER_UNAVAILABLE_MESSAGE = "Login is temporarily unavailable. Please try again later.";
 
 // ─── Response Type ────────────────────────────────────────────────────────────
 
@@ -81,27 +91,68 @@ interface LoginResponseData {
  *
  * CC = 3
  */
-export async function POST(request: NextRequest): Promise<NextResponse> {
-  try {
-    // ── Parse Request Body ────────────────────────────────────────────────────
+interface LoginRouteDependencies {
+  authenticate: (credentials: { email: string; password: string }) => Promise<AuthResult>;
+  getStore: () => Promise<LoginAttemptStore>;
+  getIp: (request: NextRequest) => string | null;
+}
 
+export function createLoginPost(dependencies: LoginRouteDependencies) {
+ return async function POST(request: NextRequest): Promise<NextResponse> {
+  try {
     const body: unknown = await request.json();
     const parsed = LoginRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return errorResponse("Login details are invalid.", 400);
+    if (!parsed.success) return errorResponse("Login details are invalid.", 400);
+
+    const ip = dependencies.getIp(request);
+    if (!ip) {
+      console.error("[POST /api/auth/login] login limiter store is down: trusted client IP unavailable");
+      return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
     }
+    let store: LoginAttemptStore;
+    let ipLimit: Awaited<ReturnType<LoginAttemptStore["consumeIpAttempt"]>>;
+    try {
+      store = await dependencies.getStore();
+      ipLimit = await store.consumeIpAttempt(ip);
+    } catch {
+      console.error("[POST /api/auth/login] login limiter store is down");
+      return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
+    }
+    if (!ipLimit.allowed) {
+      const response = errorResponse(TOO_MANY_ATTEMPTS_MESSAGE, 429);
+      response.headers.set("Retry-After", String(Math.max(1, Math.ceil((ipLimit.resetAt - Date.now()) / 1000))));
+      return response;
+    }
+
+    // ── Parse Request Body ────────────────────────────────────────────────────
 
     // ── Delegate to Service Layer ─────────────────────────────────────────────
 
     // authService.login() handles all credential logic.
     // This handler does not know HOW authentication works —
     // only what to do with the result.
-    const result = await login(parsed.data);
+    const result = await dependencies.authenticate(parsed.data);
 
     // ── Handle Failure ────────────────────────────────────────────────────────
 
     if (!result.success) {
-      return errorResponse(result.message, 401);
+      let accountLimit: Awaited<ReturnType<LoginAttemptStore["recordFailedAccountAttempt"]>>;
+      try {
+        accountLimit = await store.recordFailedAccountAttempt(parsed.data.email);
+      } catch {
+        console.error("[POST /api/auth/login] login limiter store is down");
+        return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
+      }
+      return accountLimit.allowed
+        ? errorResponse(INVALID_CREDENTIALS_MESSAGE, 401)
+        : errorResponse(TOO_MANY_ATTEMPTS_MESSAGE, 429);
+    }
+
+    try {
+      await store.resetAccountFailures(parsed.data.email);
+    } catch {
+      console.error("[POST /api/auth/login] login limiter store is down");
+      return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
     }
 
     // ── Handle Success ────────────────────────────────────────────────────────
@@ -127,7 +178,18 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     // Catches: malformed JSON, database connection failures,
     // any unhandled exception from the service layer.
-    console.error("[POST /api/auth/login]", error);
+    console.error("[POST /api/auth/login] authentication failed unexpectedly");
+    void error;
     return errorResponse("An unexpected error occurred. Please try again.", 500);
   }
+ };
 }
+
+export const POST = createLoginPost({
+  authenticate: login,
+  getStore: getLoginAttemptStore,
+  getIp: (request) => getClientIp(request, {
+    production: process.env.NODE_ENV === "production",
+    netlify: process.env.NETLIFY === "true",
+  }),
+});

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { POST as loginRoute } from "../app/api/auth/login/route";
+import { createLoginPost } from "../app/api/auth/login/route";
+import type { LoginAttemptStore, LoginRateLimitResult } from "../lib/loginRateLimit";
 import { assertJwtSecretStrength } from "../lib/jwt";
 import { validateMongoUri } from "../lib/mongodb";
 import {
@@ -65,6 +67,22 @@ function loginRequest(ip = "203.0.113.10"): NextRequest {
       "x-forwarded-for": ip,
     },
   });
+}
+
+function createMemoryLoginStore(now: () => number): LoginAttemptStore {
+  const windows = new Map<string, number[]>();
+  const consume = (key: string, limit: number): LoginRateLimitResult => {
+    const active = (windows.get(key) ?? []).filter((time) => time > now() - 15 * 60_000);
+    const allowed = active.length < limit;
+    if (allowed) active.push(now());
+    windows.set(key, active);
+    return { allowed, count: active.length, resetAt: (active[0] ?? now()) + 15 * 60_000 };
+  };
+  return {
+    consumeIpAttempt: (ip) => Promise.resolve(consume(`ip:${ip}`, 20)),
+    recordFailedAccountAttempt: (identifier) => Promise.resolve(consume(`account:${identifier.trim().toLowerCase()}`, 10)),
+    resetAccountFailures: async (identifier) => { windows.delete(`account:${identifier.trim().toLowerCase()}`); },
+  };
 }
 
 test("Sprint 10 login contract rejects malformed, oversized, and unknown input", () => {
@@ -222,16 +240,20 @@ test("Sprint 10 general API policy applies once per request and separates client
   assert.equal((await proxy(apiRequest("203.0.113.31"))).status, 200);
 });
 
-test("Sprint 10 proxy applies and enforces the login IP policy before handlers", async () => {
-  const { proxy } = testProxy();
+test("Sprint 10 proxy lets staff login reach its handler without Upstash", async () => {
+  let calls = 0;
+  const { proxy } = testProxy({
+    rateLimit: async () => {
+      calls += 1;
+      throw new Error("synthetic Redis failure");
+    },
+  });
   const responses: Response[] = [];
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     responses.push(await proxy(loginRequest()));
   }
   assert.equal(responses.every((response) => response.status === 200), true);
-  const denied = await proxy(loginRequest());
-  assert.equal(denied.status, 429);
-  assert.equal((await denied.json()).success, false);
+  assert.equal(calls, 0);
 });
 
 test("Sprint 10 authenticated API limits by verified user ID and preserves the general IP limit", async () => {
@@ -260,19 +282,28 @@ test("Sprint 10 authenticated API limits by verified user ID and preserves the g
   assert.equal((await proxy(authenticatedRequest("token-b"))).status, 200);
 });
 
-test("Sprint 10 429 responses include accurate standard rate-limit headers", async () => {
+test("staff login bypasses Upstash limits while other API requests remain rate limited", async () => {
   const reset = Date.now() + 4_500;
+  let calls = 0;
   const { proxy } = testProxy({
-    rateLimit: async (policy) => policy === "login"
-      ? { success: false, limit: 5, remaining: 0, reset }
-      : { success: true, limit: 300, remaining: 299, reset },
+    rateLimit: async () => {
+      calls += 1;
+      return { success: false, limit: 5, remaining: 0, reset };
+    },
   });
-  const response = await proxy(loginRequest());
+  const loginResponse = await proxy(loginRequest());
+  assert.equal(loginResponse.status, 200);
+  assert.equal(calls, 0);
+
+  const response = await proxy(new NextRequest("https://prms.example.test/api/patients", {
+    headers: { "x-forwarded-for": "203.0.113.55" },
+  }));
   assert.equal(response.status, 429);
   assert.equal(response.headers.get("Retry-After"), "5");
   assert.equal(response.headers.get("X-RateLimit-Limit"), "5");
   assert.equal(response.headers.get("X-RateLimit-Remaining"), "0");
   assert.equal(response.headers.get("X-RateLimit-Reset"), String(reset));
+  assert.equal(calls, 1);
   assert.equal(getRateLimitHeaders({
     limit: 7,
     remaining: -1,
@@ -290,7 +321,9 @@ test("Sprint 10 Redis failures and missing trusted production IP fail closed", a
   const logged: unknown[][] = [];
   console.error = (...args: unknown[]) => logged.push(args);
   try {
-    const unavailable = await proxy(loginRequest());
+    const unavailable = await proxy(new NextRequest("https://prms.example.test/api/patients", {
+      headers: { "x-forwarded-for": "203.0.113.55" },
+    }));
     assert.equal(unavailable.status, 503);
     assert.deepEqual(await unavailable.json(), {
       success: false,
@@ -299,7 +332,7 @@ test("Sprint 10 Redis failures and missing trusted production IP fail closed", a
     });
     assert.deepEqual(logged[0], [
       "[rate-limit] enforcement unavailable",
-      { policy: "login" },
+      { policy: "generalApi" },
     ]);
   } finally {
     console.error = originalError;
@@ -314,7 +347,7 @@ test("Sprint 10 Redis failures and missing trusted production IP fail closed", a
   const previousError = console.error;
   console.error = () => undefined;
   try {
-    const noIp = await missingIpProxy(loginRequest());
+    const noIp = await missingIpProxy(new NextRequest("https://prms.example.test/api/patients"));
     assert.equal(noIp.status, 503);
   } finally {
     console.error = previousError;
@@ -419,4 +452,76 @@ test("Sprint 10 report response preserves empty defaults and financial reconcili
     null,
     { ...financial, allocatedPaidMinorByCurrency: { NGN: 300 } }
   ).reconciliation.reconciles, false);
+});
+
+test("Mongo login limiter enforces IP and failed-account windows and resets expired windows", async () => {
+  let now = 1_000_000;
+  const store = createMemoryLoginStore(() => now);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    assert.equal((await store.consumeIpAttempt("203.0.113.20")).allowed, true);
+  }
+  assert.equal((await store.consumeIpAttempt("203.0.113.20")).allowed, false);
+  assert.equal((await store.consumeIpAttempt("203.0.113.21")).allowed, true);
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    assert.equal((await store.recordFailedAccountAttempt(" Staff@Example.test ")).allowed, true);
+  }
+  assert.equal((await store.recordFailedAccountAttempt("staff@example.test")).allowed, false);
+  now += 15 * 60_000 + 1;
+  assert.equal((await store.recordFailedAccountAttempt("staff@example.test")).allowed, true);
+});
+
+test("login route fails closed on limiter outage, counts only failed accounts, and issues cookies only on success", async () => {
+  let currentTime = 2_000_000;
+  let currentIp = "203.0.113.70";
+  let authenticationCalls = 0;
+  let shouldAuthenticate = false;
+  let store: LoginAttemptStore = createMemoryLoginStore(() => currentTime);
+  const handler = createLoginPost({
+    getIp: () => currentIp,
+    getStore: async () => store,
+    authenticate: async () => {
+      authenticationCalls += 1;
+      return shouldAuthenticate
+        ? {
+            success: true,
+            token: "synthetic-signed-token",
+            user: { _id: "507f1f77bcf86cd799439011", username: "staff", email: "staff@example.test", role: UserRole.RECEPTIONIST },
+          }
+        : { success: false, message: "Invalid email or password." };
+    },
+  });
+  const request = () => new NextRequest("http://localhost/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "staff@example.test", password: "wrong-password" }),
+  });
+
+  store = {
+    consumeIpAttempt: async () => { throw new Error("synthetic store outage"); },
+    recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: currentTime }),
+    resetAccountFailures: async () => undefined,
+  };
+  const unavailable = await handler(request());
+  assert.equal(unavailable.status, 503);
+  assert.equal(authenticationCalls, 0);
+
+  store = createMemoryLoginStore(() => currentTime);
+  let lastFailure: Response | null = null;
+  for (let attempt = 0; attempt < 10; attempt += 1) lastFailure = await handler(request());
+  assert.equal(lastFailure?.status, 401);
+  const lockedOut = await handler(request());
+  assert.equal(lockedOut.status, 429);
+  assert.equal((await lockedOut.json()).message, "Too many attempts, try again later");
+
+  shouldAuthenticate = true;
+  const successful = await handler(request());
+  assert.equal(successful.status, 200);
+  assert.match(successful.headers.get("set-cookie") ?? "", /HttpOnly/i);
+  currentIp = "203.0.113.71";
+  currentTime += 1;
+  shouldAuthenticate = false;
+  for (let attempt = 0; attempt < 10; attempt += 1) lastFailure = await handler(request());
+  assert.equal(lastFailure?.status, 401);
+  assert.equal(lastFailure?.headers.has("set-cookie"), false);
 });
