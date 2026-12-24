@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { AUTH_COOKIE_OPTIONS } from "@/lib/authCookie";
 import { successResponse, errorResponse, isMalformedJsonError } from "@/utils/apiResponse";
 import { AUTH_COOKIE_NAME } from "@/utils/constants";
 import type { PublicUser } from "@/types";
@@ -11,14 +12,6 @@ import {
   type LoginLimiterDiagnosticCode,
 } from "@/lib/loginRateLimit";
 import type { AuthResult } from "@/services/authService";
-
-const COOKIE_CONFIG = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax",
-  maxAge: 8 * 60 * 60,
-  path: "/",
-} as const;
 
 const INVALID_CREDENTIALS_MESSAGE = "Invalid email or password.";
 const TOO_MANY_ATTEMPTS_MESSAGE = "Too many attempts, try again later";
@@ -138,7 +131,10 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
         { user: result.user },
         200
       );
-      response.cookies.set(AUTH_COOKIE_NAME, result.token, COOKIE_CONFIG);
+      response.cookies.set(AUTH_COOKIE_NAME, result.token, {
+        ...AUTH_COOKIE_OPTIONS,
+        maxAge: 8 * 60 * 60,
+      });
       return finish(response);
     } catch (error) {
       if (authenticationStartedAt !== undefined) {

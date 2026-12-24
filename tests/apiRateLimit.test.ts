@@ -5,6 +5,10 @@ import test from "node:test";
 import { globSync } from "glob";
 import { NextRequest, NextResponse } from "next/server";
 import type { Db, Document } from "mongodb";
+import { POST as logoutRoute } from "../app/api/auth/logout/route";
+import { GET as expiredSessionRoute } from "../app/session-expired/route";
+import { proxy } from "../proxy";
+import { AUTH_COOKIE_OPTIONS } from "../lib/authCookie";
 import { signToken } from "../lib/jwt";
 import { POST as loginRoute } from "../app/api/auth/login/route";
 import {
@@ -106,7 +110,12 @@ async function withEnvironment(
   }
 }
 
-test("all API Route Handler exports are wrapped, discovered from the route glob, and login stays independent", () => {
+test("only login and logout are exempt from API rate-limit wrapping", () => {
+  const expectedExemptions = new Set([
+    "app/api/auth/login/route.ts",
+    "app/api/auth/logout/route.ts",
+  ]);
+  const foundExemptions = new Set<string>();
   const routeFiles = globSync("app/api/**/route.ts", { cwd: process.cwd(), absolute: true });
   assert.ok(routeFiles.length > 0);
   for (const routeFile of routeFiles) {
@@ -114,17 +123,76 @@ test("all API Route Handler exports are wrapped, discovered from the route glob,
     const relative = path.relative(process.cwd(), routeFile).replaceAll(path.sep, "/");
     const exports = [...source.matchAll(/export\s+const\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s*=\s*([^\n;]+)/g)];
     assert.ok(exports.length > 0, `${relative} has no explicit HTTP method exports`);
-    if (relative === "app/api/auth/login/route.ts") {
-      assert.equal(exports.length, 1);
-      assert.equal(exports[0][1], "POST");
-      assert.match(exports[0][2], /^createLoginPost\(/);
+    if (expectedExemptions.has(relative)) {
+      foundExemptions.add(relative);
+      assert.equal(exports.length, 1, `${relative} must expose one HTTP method`);
+      assert.equal(exports[0][1], "POST", `${relative} must expose POST`);
       assert.doesNotMatch(exports[0][2], /withApiRateLimit/);
+      if (relative === "app/api/auth/login/route.ts") {
+        assert.match(exports[0][2], /^createLoginPost\(/);
+      }
+      if (relative === "app/api/auth/logout/route.ts") {
+        assert.doesNotMatch(source, /from\s+["'][^"']*lib\/(?:apiRateLimit|mongoRateLimitStore)["']/);
+      }
       continue;
     }
     for (const [, method, expression] of exports) {
       assert.match(expression, /^withApiRateLimit\(/, `${relative} ${method} must use the shared limiter`);
     }
   }
+  assert.deepEqual([...foundExemptions].sort(), [...expectedExemptions].sort());
+});
+
+test("logout clears the cookie without consulting the rate-limit store or reading a body", async () => {
+  let storeCalls = 0;
+  setApiRateLimitTestOverrides({
+    rateLimit: async () => {
+      storeCalls += 1;
+      throw new Error("synthetic MongoDB outage");
+    },
+  });
+  try {
+    const response = await logoutRoute(new NextRequest("https://prms.example.test/api/auth/logout", {
+      method: "POST",
+      body: "not-json-and-not-read",
+    }));
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    assert.equal(response.status, 200);
+    assert.equal(storeCalls, 0);
+    assert.match(setCookie, /^prms_token=;/);
+    assert.match(setCookie, /Path=\//i);
+    assert.match(setCookie, /Max-Age=0/i);
+    assert.match(setCookie, /Expires=Thu, 01 Jan 1970 00:00:00 GMT/i);
+    assert.match(setCookie, /HttpOnly/i);
+    assert.match(setCookie, /SameSite=lax/i);
+    assert.equal(/; Secure/i.test(setCookie), AUTH_COOKIE_OPTIONS.secure);
+  } finally {
+    setApiRateLimitTestOverrides(null);
+  }
+});
+
+test("stale dashboard sessions clear the cookie before redirecting to login", async () => {
+  const layoutSource = fs.readFileSync(
+    path.join(process.cwd(), "app/dashboard/layout.tsx"),
+    "utf8"
+  );
+  assert.match(layoutSource, /if\s*\(!user\)\s*redirect\(["']\/session-expired["']\)/);
+
+  const response = expiredSessionRoute(
+    new NextRequest("https://prms.example.test/session-expired")
+  );
+  const setCookie = response.headers.get("set-cookie") ?? "";
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get("location"), "https://prms.example.test/login");
+  assert.match(setCookie, /^prms_token=;/);
+  assert.match(setCookie, /Max-Age=0/i);
+  assert.match(setCookie, /Expires=Thu, 01 Jan 1970 00:00:00 GMT/i);
+});
+
+test("proxy redirects dashboard requests without the cleared cookie to login", async () => {
+  const response = await proxy(new NextRequest("https://prms.example.test/dashboard"));
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get("location"), "https://prms.example.test/login");
 });
 
 test("MongoDB store enforces both configured thresholds and records the TTL index", async () => {
