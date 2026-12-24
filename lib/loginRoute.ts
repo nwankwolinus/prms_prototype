@@ -37,7 +37,6 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
 
       const ip = dependencies.getIp(request);
       if (!ip) {
-        console.error("[POST /api/auth/login] login limiter store is down: trusted client IP unavailable");
         return errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
       }
       let store: LoginAttemptStore;

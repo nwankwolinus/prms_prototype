@@ -6,6 +6,7 @@ import { globSync } from "glob";
 import { NextRequest, NextResponse } from "next/server";
 import type { Db, Document } from "mongodb";
 import { signToken } from "../lib/jwt";
+import { POST as loginRoute } from "../app/api/auth/login/route";
 import {
   enforceApiRateLimit,
   createMongoRateLimitCheck,
@@ -18,7 +19,13 @@ import {
   API_RATE_LIMIT_TTL_INDEX,
   MongoRateLimitStore,
 } from "../lib/mongoRateLimitStore";
-import { getClientIp, type RateLimitPolicy, type RateLimitResult } from "../lib/rateLimit";
+import {
+  getClientIp,
+  getTrustedClientIp,
+  isNetlifyRuntime,
+  type RateLimitPolicy,
+  type RateLimitResult,
+} from "../lib/rateLimit";
 import { UserRole } from "../types";
 
 interface StateDocument {
@@ -79,6 +86,26 @@ function success(limit: number): RateLimitResult {
   return { success: true, limit, remaining: limit - 1, reset: Date.now() + 60_000 };
 }
 
+async function withEnvironment(
+  values: Record<string, string | undefined>,
+  run: () => Promise<void> | void
+): Promise<void> {
+  const previous = new Map<string, string | undefined>();
+  for (const [key, value] of Object.entries(values)) {
+    previous.set(key, process.env[key]);
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    await run();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 test("all API Route Handler exports are wrapped, discovered from the route glob, and login stays independent", () => {
   const routeFiles = globSync("app/api/**/route.ts", { cwd: process.cwd(), absolute: true });
   assert.ok(routeFiles.length > 0);
@@ -136,6 +163,99 @@ test("trusted IP parsing rejects spoofed, multi-value, padded, and invalid heade
   assert.equal(getClientIp(new Request("https://prms.example.test/api", {
     headers: { "x-nf-client-connection-ip": "2001:db8::1" },
   }), { production: true, netlify: true }), "2001:db8::1");
+});
+
+test("Netlify detection recognizes each supported signal", () => {
+  assert.equal(isNetlifyRuntime({ PRMS_NETLIFY_RUNTIME: "true" }), true);
+  assert.equal(isNetlifyRuntime({ NETLIFY: "true" }), true);
+  assert.equal(isNetlifyRuntime({
+    SITE_ID: "site-id",
+    SITE_NAME: "site-name",
+    URL: "https://example.netlify.app",
+  }), true);
+  assert.equal(isNetlifyRuntime({ SITE_ID: " ", SITE_NAME: "name", URL: "url" }), false);
+  assert.equal(isNetlifyRuntime({}), false);
+});
+
+test("missing Netlify IP logs expected header, safe detection signal, and fails login and API closed", async () => {
+  const originalError = console.error;
+  const logged: unknown[][] = [];
+  console.error = (...values: unknown[]) => logged.push(values);
+  const privateSiteId = "private-netlify-site-id";
+  const privateSiteName = "private-netlify-site-name";
+  const privateUrl = "https://private-netlify-site.example";
+
+  try {
+    await withEnvironment({
+      NODE_ENV: "production",
+      PRMS_NETLIFY_RUNTIME: undefined,
+      NETLIFY: undefined,
+      SITE_ID: privateSiteId,
+      SITE_NAME: privateSiteName,
+      URL: privateUrl,
+    }, async () => {
+      const request = new NextRequest("https://prms.example.test/api/patients", {
+        method: "POST",
+        headers: {
+          "x-forwarded-for": "198.51.100.77",
+          origin: "https://prms.example.test",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      assert.equal(getTrustedClientIp(request), null);
+
+      const apiResponse = await enforceApiRateLimit(request, {
+        rateLimit: async () => success(300),
+      });
+      assert.equal(apiResponse?.status, 503);
+
+      const loginResponse = await loginRoute(new NextRequest("https://prms.example.test/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "198.51.100.77" },
+        body: JSON.stringify({ email: "test@example.test", password: "SyntheticPassword123" }),
+      }));
+      assert.equal(loginResponse.status, 503);
+    });
+  } finally {
+    console.error = originalError;
+  }
+
+  assert.equal(logged.length, 3);
+  for (const [message, metadata] of logged) {
+    assert.equal(message, "[rate-limit] trusted client IP unavailable");
+    assert.deepEqual(metadata, {
+      expectedHeader: "x-nf-client-connection-ip",
+      netlifyDetected: true,
+      netlifySignal: "SITE_ID/SITE_NAME/URL",
+      signalPresence: {
+        PRMS_NETLIFY_RUNTIME: false,
+        NETLIFY: false,
+        SITE_ID: true,
+        SITE_NAME: true,
+        URL: true,
+      },
+    });
+  }
+  const serializedLogs = JSON.stringify(logged);
+  assert.equal(serializedLogs.includes(privateSiteId), false);
+  assert.equal(serializedLogs.includes(privateSiteName), false);
+  assert.equal(serializedLogs.includes(privateUrl), false);
+  assert.equal(serializedLogs.includes("198.51.100.77"), false);
+});
+
+test("no source file outside rateLimit reads NETLIFY directly", () => {
+  const files = globSync("**/*.{ts,tsx,js,jsx,mjs,cjs}", {
+    cwd: process.cwd(),
+    absolute: true,
+    ignore: ["node_modules/**", ".next/**", ".git/**"],
+  });
+  const pattern = new RegExp(["process", "\\.env\\.", "NETLIFY\\b"].join(""));
+  const violations = files.filter((file) => {
+    const relative = path.relative(process.cwd(), file).replaceAll(path.sep, "/");
+    return relative !== "lib/rateLimit.ts" && pattern.test(fs.readFileSync(file, "utf8"));
+  });
+  assert.deepEqual(violations, []);
 });
 
 test("authenticated requests consume the IP and verified-user buckets", async () => {

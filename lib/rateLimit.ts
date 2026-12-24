@@ -49,9 +49,47 @@ export function getClientIp(
 export function isNetlifyRuntime(
   environment: Record<string, string | undefined> = process.env
 ): boolean {
-  return environment.NETLIFY === "true" || Boolean(
+  return getNetlifyRuntimeSignal(environment) !== null;
+}
+
+type NetlifyRuntimeSignal = "PRMS_NETLIFY_RUNTIME" | "NETLIFY" | "SITE_ID/SITE_NAME/URL";
+
+function getNetlifyRuntimeSignal(
+  environment: Record<string, string | undefined>
+): NetlifyRuntimeSignal | null {
+  if (environment.PRMS_NETLIFY_RUNTIME === "true") return "PRMS_NETLIFY_RUNTIME";
+  if (environment.NETLIFY === "true") return "NETLIFY";
+  return Boolean(
     environment.SITE_ID?.trim() && environment.SITE_NAME?.trim() && environment.URL?.trim()
-  );
+  ) ? "SITE_ID/SITE_NAME/URL" : null;
+}
+
+/** Reads the platform-trusted address and logs only safe runtime metadata when it is missing. */
+export function getTrustedClientIp(request: Pick<Request, "headers">): string | null {
+  const production = process.env.NODE_ENV === "production";
+  const netlifyDetected = isNetlifyRuntime();
+  const netlifySignal = getNetlifyRuntimeSignal(process.env);
+  const ip = getClientIp(request, { production, netlify: netlifyDetected });
+  if (ip) return ip;
+
+  const expectedHeader = netlifyDetected
+    ? "x-nf-client-connection-ip"
+    : production
+      ? "none (x-forwarded-for is untrusted outside Netlify production)"
+      : "x-forwarded-for (development only)";
+  console.error("[rate-limit] trusted client IP unavailable", {
+    expectedHeader,
+    netlifyDetected,
+    netlifySignal,
+    signalPresence: {
+      PRMS_NETLIFY_RUNTIME: process.env.PRMS_NETLIFY_RUNTIME === "true",
+      NETLIFY: process.env.NETLIFY === "true",
+      SITE_ID: Boolean(process.env.SITE_ID?.trim()),
+      SITE_NAME: Boolean(process.env.SITE_NAME?.trim()),
+      URL: Boolean(process.env.URL?.trim()),
+    },
+  });
+  return null;
 }
 
 export function getRateLimitHeaders(

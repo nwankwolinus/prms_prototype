@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectToDatabase } from "@/lib/mongodb";
 import { extractTokenFromCookie, verifyToken } from "@/lib/jwt";
 import { MongoRateLimitStore, RateLimitStorageUnavailableError } from "@/lib/mongoRateLimitStore";
-import { getClientIp, getRateLimitHeaders, type RateLimitCheck, type RateLimitResult } from "@/lib/rateLimit";
+import { getRateLimitHeaders, getTrustedClientIp, type RateLimitCheck, type RateLimitResult } from "@/lib/rateLimit";
 
 export type ApiRouteHandler<Arguments extends unknown[] = []> = (
   request: NextRequest,
@@ -27,8 +27,8 @@ export function createMongoRateLimitCheck(store: MongoRateLimitStore): RateLimit
   };
 }
 
-function unavailableResponse(): NextResponse {
-  console.error("[api-rate-limit] MongoDB store unavailable");
+function unavailableResponse(logStoreUnavailable = true): NextResponse {
+  if (logStoreUnavailable) console.error("[api-rate-limit] MongoDB store unavailable");
   return NextResponse.json(
     { success: false, message: "Rate-limit enforcement is unavailable.", data: null },
     { status: 503 }
@@ -61,10 +61,7 @@ function defaultRateLimit(policy: "authenticatedApi" | "generalApi", identifier:
 
 const defaults: ApiRateLimitDependencies = {
   rateLimit: defaultRateLimit,
-  getClientIp: (request) => getClientIp(request, {
-    production: process.env.NODE_ENV === "production",
-    netlify: process.env.NETLIFY === "true" || Boolean(process.env.SITE_ID && process.env.SITE_NAME && process.env.URL),
-  }),
+  getClientIp: getTrustedClientIp,
   getVerifiedUserId: async (request) => {
     const token = extractTokenFromCookie(request.headers.get("cookie"));
     if (!token) return null;
@@ -86,7 +83,7 @@ export async function enforceApiRateLimit(
 ): Promise<NextResponse | null> {
   const dependencies = { ...defaults, ...testOverrides, ...overrides };
   const ip = dependencies.getClientIp(request);
-  if (!ip) return unavailableResponse();
+  if (!ip) return unavailableResponse(false);
 
   let userId: string | null;
   try {
