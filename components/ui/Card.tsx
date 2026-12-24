@@ -19,12 +19,12 @@ export function Card({
   ...props
 }: CardProps) {
   const interactiveStyles = interactive
-    ? "transition-all duration-150 hover:border-blue-300 hover:shadow-md"
+    ? "transition-colors duration-150 hover:border-text-secondary"
     : "";
 
   return (
     <div
-      className={`rounded-xl border border-slate-200 bg-white shadow-xs ${interactiveStyles} ${className}`.trim()}
+      className={`rounded-container border border-border-subtle bg-surface-raised shadow-none ${interactiveStyles} ${className}`.trim()}
       {...props}
     >
       {children}
@@ -39,7 +39,7 @@ export function CardHeader({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`border-b border-slate-200 px-6 py-4 ${className}`.trim()}
+      className={`border-b border-border-subtle px-6 py-4 ${className}`.trim()}
       {...props}
     >
       {children}
@@ -54,7 +54,7 @@ export function CardTitle({
 }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h2
-      className={`text-base font-semibold text-slate-900 ${className}`.trim()}
+      className={`text-title-sm font-semibold text-text-primary ${className}`.trim()}
       {...props}
     >
       {children}
@@ -69,7 +69,7 @@ export function CardDescription({
 }: React.HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p
-      className={`mt-0.5 text-sm text-slate-500 ${className}`.trim()}
+      className={`mt-0.5 text-body-sm text-text-secondary ${className}`.trim()}
       {...props}
     >
       {children}
@@ -96,7 +96,7 @@ export function CardFooter({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`border-t border-slate-200 bg-slate-50/70 px-6 py-4 rounded-b-xl ${className}`.trim()}
+      className={`rounded-b-container border-t border-border-subtle bg-surface-subtle px-6 py-4 ${className}`.trim()}
       {...props}
     >
       {children}

@@ -14,18 +14,17 @@ interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement
 }
 
 const BASE_TEXTAREA_STYLES = [
-  "block w-full rounded-lg border bg-white",
-  "px-3.5 py-2.5 text-sm text-slate-900",
-  "placeholder:text-slate-400",
+  "block min-h-11 w-full rounded-control border bg-surface-raised",
+  "px-3.5 py-2.5 text-body text-text-primary placeholder:text-text-muted",
   "transition-colors duration-150",
-  "focus:outline-none focus:ring-2 focus:ring-offset-0",
-  "disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2",
+  "disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-surface-subtle disabled:text-text-muted read-only:bg-surface-subtle",
 ].join(" ");
 
 const NORMAL_TEXTAREA_STYLES =
-  "border-slate-300 hover:border-slate-400 focus:border-blue-600 focus:ring-blue-600/20";
+  "border-border-control hover:border-text-primary focus:border-action";
 const ERROR_TEXTAREA_STYLES =
-  "border-red-500 bg-red-50/30 focus:border-red-600 focus:ring-red-600/20";
+  "border-status-danger-fg bg-status-danger-bg focus:border-status-danger-fg";
 
 function getDescribedBy(
   id: string,
@@ -60,11 +59,11 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
         {label && (
           <label
             htmlFor={textareaId}
-            className="text-sm font-medium text-slate-700"
+            className="text-body-sm font-medium text-text-primary"
           >
             {label}
             {required && (
-              <span className="ml-1 text-red-600" aria-hidden="true">
+              <span className="ml-1 text-status-danger-fg" aria-hidden="true">
                 *
               </span>
             )}
@@ -88,7 +87,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
           <p
             id={`${textareaId}-error`}
             role="alert"
-            className="flex items-center gap-1.5 text-xs font-medium text-red-600"
+            className="flex items-center gap-1.5 text-caption font-medium text-status-danger-fg"
           >
             <svg
               className="h-3.5 w-3.5 shrink-0"
@@ -107,7 +106,7 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
         )}
 
         {helperText && !error && (
-          <p id={`${textareaId}-helper`} className="text-xs text-slate-500">
+          <p id={`${textareaId}-helper`} className="text-caption text-text-secondary">
             {helperText}
           </p>
         )}

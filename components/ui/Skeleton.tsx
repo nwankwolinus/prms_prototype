@@ -10,7 +10,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse rounded-md bg-slate-200/80 ${className}`.trim()}
+      className={`animate-pulse rounded-control bg-border-subtle motion-reduce:animate-none ${className}`.trim()}
     />
   );
 }
@@ -24,18 +24,18 @@ export function TableSkeleton({
 }) {
   return (
     <div
-      className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+      className="overflow-hidden rounded-container border border-border-subtle bg-surface-raised"
       role="status"
       aria-label="Loading records"
     >
-      <div className="border-b border-slate-200 bg-slate-50 px-6 py-3.5">
+      <div className="border-b border-border-subtle bg-surface-subtle px-6 py-3.5">
         <div className="flex gap-6">
           {Array.from({ length: columns }).map((_, colIdx) => (
             <Skeleton key={colIdx} className="h-4 w-24" />
           ))}
         </div>
       </div>
-      <div className="divide-y divide-slate-100">
+      <div className="divide-y divide-border-subtle">
         {Array.from({ length: rows }).map((_, rowIdx) => (
           <div key={rowIdx} className="flex items-center gap-6 px-6 py-4">
             {Array.from({ length: columns }).map((_, colIdx) => (
@@ -55,11 +55,11 @@ export function TableSkeleton({
 export function DetailSkeleton() {
   return (
     <div
-      className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+      className="overflow-hidden rounded-container border border-border-subtle bg-surface-raised"
       role="status"
       aria-label="Loading patient record"
     >
-      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5">
+      <div className="flex items-center justify-between border-b border-border-subtle px-6 py-5">
         <div className="space-y-2">
           <Skeleton className="h-6 w-48" />
           <Skeleton className="h-4 w-28" />

@@ -40,10 +40,10 @@ export default function LogoutButton({
       disabled={isLoggingOut}
       aria-label="Sign out"
       className={[
-        "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium",
-        "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-        "transition-colors duration-150 disabled:opacity-50",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600",
+        "inline-flex min-h-11 min-w-11 items-center gap-2 rounded-control px-3 py-2 text-body-sm font-medium",
+        "text-text-secondary hover:bg-surface-subtle hover:text-text-primary",
+        "transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-text-muted",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
         className,
       ]
         .join(" ")

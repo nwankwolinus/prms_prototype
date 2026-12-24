@@ -17,17 +17,17 @@ interface AlertProps {
 }
 
 const ALERT_STYLES: Record<AlertVariant, string> = {
-  info: "bg-blue-50 border-blue-200 text-blue-900",
-  success: "bg-green-50 border-green-200 text-green-900",
-  warning: "bg-amber-50 border-amber-200 text-amber-900",
-  error: "bg-red-50 border-red-200 text-red-900",
+  info: "bg-status-info-bg border-border-control text-status-info-fg",
+  success: "bg-status-success-bg border-status-success-fg text-status-success-fg",
+  warning: "bg-status-warning-bg border-status-warning-fg text-status-warning-fg",
+  error: "bg-status-danger-bg border-status-danger-fg text-status-danger-fg",
 };
 
 const ICON_STYLES: Record<AlertVariant, string> = {
-  info: "text-blue-600",
-  success: "text-green-600",
-  warning: "text-amber-600",
-  error: "text-red-600",
+  info: "text-status-info-fg",
+  success: "text-status-success-fg",
+  warning: "text-status-warning-fg",
+  error: "text-status-danger-fg",
 };
 
 const ICON_PATHS: Record<AlertVariant, string> = {
@@ -50,7 +50,7 @@ export default function Alert({
   return (
     <div
       role={role}
-      className={`animate-fade-in-up flex items-start gap-3 rounded-lg border px-4 py-3 text-sm ${ALERT_STYLES[variant]} ${className}`.trim()}
+      className={`flex items-start gap-3 rounded-container border px-4 py-3 text-body-sm ${ALERT_STYLES[variant]} ${className}`.trim()}
     >
       <svg
         className={`mt-0.5 h-5 w-5 shrink-0 ${ICON_STYLES[variant]}`}

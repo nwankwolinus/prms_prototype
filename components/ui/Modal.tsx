@@ -45,6 +45,22 @@ export default function Modal({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         onClose();
+        return;
+      }
+      if (event.key === "Tab" && dialogRef.current) {
+        const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     }
 
@@ -71,7 +87,7 @@ export default function Modal({
     >
       {/* Backdrop */}
       <div
-        className="animate-backdrop-in fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
+      className="animate-backdrop-in fixed inset-0 bg-charcoal/55"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -80,20 +96,20 @@ export default function Modal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`animate-modal-in relative z-10 w-full ${WIDTH_CLASSES[maxWidth]} rounded-xl border border-slate-200 bg-white shadow-xl focus:outline-none`}
+        className={`animate-modal-in relative z-10 flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-y-auto rounded-dialog border border-border-subtle bg-surface-raised shadow-dialog focus:outline-none ${WIDTH_CLASSES[maxWidth]}`}
       >
-        <div className="flex items-start justify-between border-b border-slate-200 px-6 py-4">
+        <div className="sticky top-0 flex items-start justify-between border-b border-border-subtle bg-surface-raised px-6 py-4">
           <div>
             <h2
               id="modal-title"
-              className="text-base font-semibold text-slate-900"
+              className="text-title-sm font-semibold text-text-primary"
             >
               {title}
             </h2>
             {description && (
               <p
                 id="modal-description"
-                className="mt-1 text-sm text-slate-500"
+                className="mt-1 text-body-sm text-text-secondary"
               >
                 {description}
               </p>
@@ -103,7 +119,7 @@ export default function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="ml-4 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="ml-4 flex min-h-11 min-w-11 items-center justify-center rounded-control text-text-secondary transition-colors hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <svg
               className="h-5 w-5"
@@ -122,10 +138,10 @@ export default function Modal({
           </button>
         </div>
 
-        <div className="px-6 py-5 text-sm text-slate-600">{children}</div>
+        <div className="px-6 py-5 text-body-sm text-text-primary">{children}</div>
 
         {footer && (
-          <div className="flex flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4 rounded-b-xl sm:flex-row sm:justify-end sm:gap-3">
+          <div className="sticky bottom-0 flex flex-col-reverse gap-2 rounded-b-dialog border-t border-border-subtle bg-surface-raised px-6 py-4 sm:flex-row sm:justify-end sm:gap-3">
             {footer}
           </div>
         )}

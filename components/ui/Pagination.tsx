@@ -53,13 +53,13 @@ export default function Pagination({
   return (
     <nav
       aria-label="Pagination"
-      className="flex flex-col items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row sm:px-6"
+      className="flex flex-col items-center justify-between gap-3 border-t border-border-subtle bg-surface-raised px-4 py-3 sm:flex-row sm:px-6"
     >
-      <p className="text-xs text-slate-600">
-        Showing <span className="font-semibold text-slate-900">{startItem}</span>
+      <p className="text-caption text-text-secondary" aria-live="polite">
+        Showing <span className="font-semibold tabular-nums text-text-primary">{startItem}</span>
         {"–"}
-        <span className="font-semibold text-slate-900">{endItem}</span> of{" "}
-        <span className="font-semibold text-slate-900">{totalItems}</span>{" "}
+        <span className="font-semibold tabular-nums text-text-primary">{endItem}</span> of{" "}
+        <span className="font-semibold tabular-nums text-text-primary">{totalItems}</span>{" "}
         records
       </p>
 
@@ -68,8 +68,9 @@ export default function Pagination({
           type="button"
           onClick={() => onPageChange(currentPage - 1)}
           disabled={currentPage <= 1}
+          aria-disabled={currentPage <= 1}
           aria-label="Previous page"
-          className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          className="inline-flex min-h-11 items-center rounded-control border border-border-control bg-surface-raised px-3 text-caption font-medium text-text-primary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-surface-subtle disabled:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           Previous
         </button>
@@ -79,7 +80,7 @@ export default function Pagination({
             item === "ellipsis" ? (
               <span
                 key={`ellipsis-${idx}`}
-                className="px-2 text-xs text-slate-400"
+                className="px-2 text-caption text-text-secondary"
                 aria-hidden="true"
               >
                 ...
@@ -91,10 +92,10 @@ export default function Pagination({
                 onClick={() => onPageChange(item)}
                 aria-current={item === currentPage ? "page" : undefined}
                 className={[
-                  "inline-flex h-9 min-w-9 items-center justify-center rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600",
+                  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-control px-2.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                   item === currentPage
-                    ? "bg-blue-700 text-white shadow-xs"
-                    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                    ? "border-2 border-brand bg-surface-subtle text-text-primary"
+                    : "border border-border-control bg-surface-raised text-text-primary hover:bg-surface-subtle",
                 ].join(" ")}
               >
                 {item}
@@ -103,7 +104,7 @@ export default function Pagination({
           )}
         </div>
 
-        <span className="px-2 text-xs font-medium text-slate-600 sm:hidden">
+        <span className="px-2 text-caption font-medium text-text-secondary sm:hidden">
           Page {currentPage} of {totalPages}
         </span>
 
@@ -111,8 +112,9 @@ export default function Pagination({
           type="button"
           onClick={() => onPageChange(currentPage + 1)}
           disabled={currentPage >= totalPages}
+          aria-disabled={currentPage >= totalPages}
           aria-label="Next page"
-          className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          className="inline-flex min-h-11 items-center rounded-control border border-border-control bg-surface-raised px-3 text-caption font-medium text-text-primary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-surface-subtle disabled:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           Next
         </button>

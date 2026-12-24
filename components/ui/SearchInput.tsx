@@ -29,13 +29,13 @@ export default function SearchInput({
   return (
     <div className="flex flex-col gap-1.5">
       {label && (
-        <label htmlFor={id} className="text-sm font-medium text-slate-700">
+        <label htmlFor={id} className="text-body-sm font-medium text-text-primary">
           {label}
         </label>
       )}
-      <div className="relative">
+      <div className="relative" role="search">
         <span
-          className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400"
+          className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-text-secondary"
           aria-hidden="true"
         >
           <svg
@@ -59,10 +59,10 @@ export default function SearchInput({
           type="text"
           value={value}
           className={[
-            "block w-full h-10 rounded-lg border border-slate-300 bg-white",
-            "pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400",
+            "block min-h-11 w-full rounded-control border border-border-control bg-surface-raised",
+            "pl-10 pr-12 text-body text-text-primary placeholder:text-text-muted",
             "transition-colors duration-150",
-            "hover:border-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20",
+            "hover:border-text-primary focus:border-action focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:text-text-muted read-only:bg-surface-subtle",
             className,
           ]
             .join(" ")
@@ -75,7 +75,7 @@ export default function SearchInput({
             type="button"
             onClick={onClear}
             aria-label="Clear search query"
-            className="absolute inset-y-0 right-2 flex items-center rounded-md px-1.5 text-slate-400 transition-colors hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className="absolute inset-y-0 right-1 flex min-h-11 min-w-11 items-center justify-center rounded-control text-text-secondary transition-colors hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <svg
               className="h-4 w-4"
