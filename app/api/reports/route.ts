@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateBillingRequest, requireBillingRole } from "@/lib/billingAuthorization";
 import { UserRole } from "@/types";
@@ -5,7 +6,7 @@ import { successResponse, errorResponse } from "@/utils/apiResponse";
 import { sprint8ServerError } from "@/utils/sprint8ApiResponse";
 import { getManagementReport } from "@/services/reportingService";
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function GETHandler (request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateBillingRequest(request);
   if (!auth.authorized) return auth.response;
   const denied = requireBillingRole(auth.actor, [UserRole.ADMIN]);
@@ -24,3 +25,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return sprint8ServerError("[GET /api/reports]", "Unable to retrieve management report.", error);
   }
 }
+
+
+export const GET = withApiRateLimit(GETHandler);

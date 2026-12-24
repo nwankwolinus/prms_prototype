@@ -86,6 +86,10 @@ export async function connectToDatabase(): Promise<Mongoose> {
   if (!cache.promise) {
     cache.promise = mongoose.connect(MONGODB_URI, {
       bufferCommands: false, // Fail fast — do not queue operations if disconnected.
+      // Shared by every API/service using this connection. Bound initial server
+      // selection so requests can return controlled errors before platform
+      // request deadlines; transient DNS/failover delays may fail sooner.
+      serverSelectionTimeoutMS: 8_000,
     });
   }
 

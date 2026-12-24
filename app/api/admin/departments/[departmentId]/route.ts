@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateSprint8Request, requireSprint8Role } from "@/lib/sprint8Authorization";
 import { updateDepartment } from "@/services/administrationService";
@@ -9,7 +10,7 @@ interface RouteContext {
   params: Promise<{ departmentId: string }>;
 }
 
-export async function PATCH(request: NextRequest, context: RouteContext): Promise<NextResponse> {
+async function PATCHHandler (request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const auth = await authenticateSprint8Request(request);
   if (!auth.authorized) return auth.response;
   const denied = requireSprint8Role(auth.actor, [UserRole.ADMIN]);
@@ -25,3 +26,6 @@ export async function PATCH(request: NextRequest, context: RouteContext): Promis
     return sprint8ServerError("[PATCH /api/admin/departments/[departmentId]]", "Unable to update department.", error);
   }
 }
+
+
+export const PATCH = withApiRateLimit(PATCHHandler);

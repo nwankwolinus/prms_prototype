@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateClinicalEncounterRequest,
@@ -15,7 +16,7 @@ interface RouteContext {
   params: Promise<{ encounterId: string; diagnosisId: string }>;
 }
 
-export async function PATCH(
+async function PATCHHandler (
   request: NextRequest,
   { params }: RouteContext
 ): Promise<NextResponse> {
@@ -46,3 +47,6 @@ export async function PATCH(
     return errorResponse("Unable to update diagnosis.", 500);
   }
 }
+
+
+export const PATCH = withApiRateLimit(PATCHHandler);

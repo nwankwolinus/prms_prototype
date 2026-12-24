@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 /**
  * app/api/patients/route.ts
  *
@@ -21,7 +22,7 @@ interface PatientRegistrationResponseData {
   patient: Omit<IPatient, "_id">;
 }
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function POSTHandler (request: NextRequest): Promise<NextResponse> {
   const tokenAuth = await verifyPatientRequestToken(request);
   if (!tokenAuth.authenticated) return tokenAuth.response;
 
@@ -60,3 +61,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return errorResponse("An unexpected error occurred. Please try again.", 500);
   }
 }
+
+export const POST = withApiRateLimit(POSTHandler);

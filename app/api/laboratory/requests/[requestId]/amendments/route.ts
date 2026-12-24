@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateSprint8Request, requireSprint8Role } from "@/lib/sprint8Authorization";
 import { appendLaboratoryAmendment } from "@/services/laboratoryService";
@@ -9,7 +10,7 @@ interface RouteContext {
   params: Promise<{ requestId: string }>;
 }
 
-export async function POST(request: NextRequest, context: RouteContext): Promise<NextResponse> {
+async function POSTHandler (request: NextRequest, context: RouteContext): Promise<NextResponse> {
   const auth = await authenticateSprint8Request(request);
   if (!auth.authorized) return auth.response;
   const denied = requireSprint8Role(auth.actor, [UserRole.LABORATORY_TECHNICIAN]);
@@ -25,3 +26,6 @@ export async function POST(request: NextRequest, context: RouteContext): Promise
     return sprint8ServerError("[POST /api/laboratory/requests/[requestId]/amendments]", "Unable to append laboratory result amendment.", error);
   }
 }
+
+
+export const POST = withApiRateLimit(POSTHandler);

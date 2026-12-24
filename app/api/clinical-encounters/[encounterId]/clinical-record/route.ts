@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateClinicalEncounterRequest,
@@ -12,7 +13,7 @@ interface RouteContext {
   params: Promise<{ encounterId: string }>;
 }
 
-export async function GET(
+async function GETHandler (
   request: NextRequest,
   { params }: RouteContext
 ): Promise<NextResponse> {
@@ -31,3 +32,6 @@ export async function GET(
     record: result.record,
   });
 }
+
+
+export const GET = withApiRateLimit(GETHandler);

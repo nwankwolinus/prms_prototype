@@ -8,34 +8,49 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { LOGIN_ROUTE } from "@/utils/constants";
 
 interface LogoutButtonProps {
   className?: string;
   compact?: boolean;
+  onLogoutStart?: () => void;
+  role?: "menuitem";
 }
 
 export default function LogoutButton({
   className = "",
   compact = false,
+  onLogoutStart,
+  role,
 }: LogoutButtonProps) {
-  const router = useRouter();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   async function handleLogout(): Promise<void> {
     setIsLoggingOut(true);
+    onLogoutStart?.();
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 3_000);
+
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("Logout request failed.");
+    } catch {
+      window.alert(
+        "Sign out could not be confirmed. Your session cookie may still be valid."
+      );
     } finally {
-      router.push(LOGIN_ROUTE);
-      router.refresh();
+      window.clearTimeout(timeoutId);
+      window.location.assign(LOGIN_ROUTE);
     }
   }
 
   return (
     <button
       type="button"
+      role={role}
       onClick={handleLogout}
       disabled={isLoggingOut}
       aria-label="Sign out"
@@ -63,7 +78,7 @@ export default function LogoutButton({
           d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
         />
       </svg>
-      {!compact && <span>{isLoggingOut ? "Signing out..." : "Sign out"}</span>}
+      {!compact && <span>{isLoggingOut ? "Signing out…" : "Sign out"}</span>}
     </button>
   );
 }

@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateClinicalEncounterRequest,
@@ -24,7 +25,7 @@ const FAILURE_STATUS: Record<ClinicalEncounterFailureReason, number> = {
   SERVER_ERROR: 500,
 };
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function GETHandler (request: NextRequest): Promise<NextResponse> {
   const authentication = await authenticateClinicalEncounterRequest(request);
   if (!authentication.authorized) return authentication.response;
 
@@ -53,7 +54,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   });
 }
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function POSTHandler (request: NextRequest): Promise<NextResponse> {
   const authentication = await authenticateClinicalEncounterRequest(request);
   if (!authentication.authorized) return authentication.response;
 
@@ -87,3 +88,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return errorResponse("Unable to create the encounter.", 500);
   }
 }
+
+
+export const GET = withApiRateLimit(GETHandler);
+export const POST = withApiRateLimit(POSTHandler);

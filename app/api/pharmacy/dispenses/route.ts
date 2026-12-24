@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateSprint8Request, requireSprint8Role } from "@/lib/sprint8Authorization";
 import { dispensePrescription } from "@/services/pharmacyService";
@@ -5,7 +6,7 @@ import { UserRole } from "@/types";
 import { successResponse } from "@/utils/apiResponse";
 import { readSprint8Body, sprint8FailureResponse, sprint8ServerError } from "@/utils/sprint8ApiResponse";
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function POSTHandler (request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSprint8Request(request);
   if (!auth.authorized) return auth.response;
   const denied = requireSprint8Role(auth.actor, [UserRole.PHARMACIST]);
@@ -20,3 +21,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return sprint8ServerError("[POST /api/pharmacy/dispenses]", "Unable to dispense prescription.", error);
   }
 }
+
+
+export const POST = withApiRateLimit(POSTHandler);

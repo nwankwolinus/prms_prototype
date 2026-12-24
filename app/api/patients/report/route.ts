@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 /**
  * app/api/patients/report/route.ts
  *
@@ -32,7 +33,7 @@
  *   - omitted NextRequest parameter:
  *     Unlike every other API route in this project, this handler
  *     intentionally omits the NextRequest parameter
- *     (export async function GET(): Promise<NextResponse>, not
+ *     (async function GETHandler (): Promise<NextResponse>, not
  *     GET(request: NextRequest)). The endpoint neither consumes
  *     query parameters, headers, cookies, nor a request body — it
  *     has no purpose for the request object at all. Declaring an
@@ -68,7 +69,7 @@ import { authorizePatientRequest, PATIENT_READ_ROLES } from "@/lib/patientAuthor
  *
  * CC = 2
  */
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function GETHandler (request: NextRequest): Promise<NextResponse> {
   const authorizationError = await authorizePatientRequest(request, PATIENT_READ_ROLES);
   if (authorizationError) return authorizationError;
 
@@ -86,3 +87,5 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return errorResponse("An unexpected error occurred. Please try again.", 500);
   }
 }
+
+export const GET = withApiRateLimit(GETHandler);

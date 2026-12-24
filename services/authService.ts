@@ -73,6 +73,10 @@ export type AuthResult =
  */
 export type LoginCredentials = LoginRequest;
 
+// Valid bcrypt hash used only to keep unknown-account failures on the same
+// password-verification path as known accounts. It is not an account credential.
+const UNKNOWN_ACCOUNT_PASSWORD_HASH = "$2b$12$cJ10bnyMqqsG/a8PKSx5CuPawh7we6IJFmZtjyb1yeVYlJpZUKeH2";
+
 // ─── Auth Service ─────────────────────────────────────────────────────────────
 
 /**
@@ -119,8 +123,11 @@ export async function login(credentials: LoginCredentials): Promise<AuthResult> 
   // user enumeration attacks (an attacker cannot distinguish
   // "no such email" from "wrong password").
   if (!user) {
+    await comparePassword(password, UNKNOWN_ACCOUNT_PASSWORD_HASH);
     return { success: false, message: "Invalid email or password." };
   }
+
+  const passwordMatch = await comparePassword(password, user.password);
 
   if (
     user.isActive === false ||
@@ -128,9 +135,6 @@ export async function login(credentials: LoginCredentials): Promise<AuthResult> 
   ) {
     return { success: false, message: "Invalid email or password." };
   }
-
-  // Compare the submitted plain-text password against the stored hash.
-  const passwordMatch = await comparePassword(password, user.password);
 
   // Guard 3 — Password does not match.
   if (!passwordMatch) {

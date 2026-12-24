@@ -22,6 +22,18 @@ import { verifyToken, signToken } from "../lib/jwt";
 import { GET as getPatient, PUT as putPatient, DELETE as deletePatientRoute } from "../app/api/patients/[patientId]/route";
 import { POST as registerPatientRoute } from "../app/api/patients/route";
 import { POST as loginRoute } from "../app/api/auth/login/route";
+import { setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
+
+setApiRateLimitTestOverrides({
+  getClientIp: () => "198.51.100.10",
+  getVerifiedUserId: async () => null,
+  rateLimit: async (policy) => ({
+    success: true,
+    limit: policy === "authenticatedApi" ? 120 : 300,
+    remaining: 299,
+    reset: Date.now() + 60_000,
+  }),
+});
 
 const validPatient = {
   firstName: "Synthetic",

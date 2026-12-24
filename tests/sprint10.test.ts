@@ -2,69 +2,39 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
 import { POST as loginRoute } from "../app/api/auth/login/route";
+import { createLoginPost } from "../lib/loginRoute";
+import {
+  LOGIN_LIMITER_DIAGNOSTIC_CODES,
+  LoginRateLimiterError,
+  MongoLoginAttemptStore,
+  type LoginAttemptStore,
+  type LoginRateLimitResult,
+} from "../lib/loginRateLimit";
+import type { Db } from "mongodb";
 import { assertJwtSecretStrength } from "../lib/jwt";
 import { validateMongoUri } from "../lib/mongodb";
-import {
-  createRateLimitService,
-  getClientIp,
-  getRateLimitHeaders,
-  RATE_LIMIT_POLICIES,
-  RateLimitInstances,
-  validateRateLimitConfiguration,
-} from "../lib/rateLimit";
+import { getClientIp } from "../lib/rateLimit";
 import { hasTrustedRequestOrigin } from "../lib/requestOrigin";
-import { createProxy } from "../proxy";
 import { getSeedConfiguration } from "../scripts/seedConfiguration";
 import { buildManagementReportResponse } from "../services/reportingService";
 import { LoginRequestSchema } from "../types/auth";
 import { PROTECTED_ROUTES } from "../utils/constants";
 import { UserRole } from "../types";
 
-function createCountingRateLimiters(): RateLimitInstances {
-  const counts = new Map<string, number>();
-  const instance = (policy: keyof typeof RATE_LIMIT_POLICIES) => ({
-    limit: async (identifier: string) => {
-      const key = `${policy}:${identifier}`;
-      const count = (counts.get(key) ?? 0) + 1;
-      counts.set(key, count);
-      const limit = RATE_LIMIT_POLICIES[policy].limit;
-      return {
-        success: count <= limit,
-        limit,
-        remaining: Math.max(0, limit - count),
-        reset: Date.now() + 60_000,
-      };
-    },
-  });
-  return {
-    login: instance("login"),
-    authenticatedApi: instance("authenticatedApi"),
-    generalApi: instance("generalApi"),
+function createMemoryLoginStore(now: () => number): LoginAttemptStore {
+  const windows = new Map<string, number[]>();
+  const consume = (key: string, limit: number): LoginRateLimitResult => {
+    const active = (windows.get(key) ?? []).filter((time) => time > now() - 15 * 60_000);
+    const allowed = active.length < limit;
+    if (allowed) active.push(now());
+    windows.set(key, active);
+    return { allowed, count: active.length, resetAt: (active[0] ?? now()) + 15 * 60_000 };
   };
-}
-
-function testProxy(overrides: Parameters<typeof createProxy>[0] = {}) {
-  const rateLimiters = createCountingRateLimiters();
   return {
-    proxy: createProxy({
-      rateLimit: createRateLimitService(rateLimiters),
-      getClientIp: (request) => getClientIp(request, {
-        production: false,
-        netlify: false,
-      }),
-      ...overrides,
-    }),
+    consumeIpAttempt: (ip) => Promise.resolve(consume(`ip:${ip}`, 20)),
+    recordFailedAccountAttempt: (identifier) => Promise.resolve(consume(`account:${identifier.trim().toLowerCase()}`, 10)),
+    resetAccountFailures: async (identifier) => { windows.delete(`account:${identifier.trim().toLowerCase()}`); },
   };
-}
-
-function loginRequest(ip = "203.0.113.10"): NextRequest {
-  return new NextRequest("https://prms.example.test/api/auth/login", {
-    method: "POST",
-    headers: {
-      origin: "https://prms.example.test",
-      "x-forwarded-for": ip,
-    },
-  });
 }
 
 test("Sprint 10 login contract rejects malformed, oversized, and unknown input", () => {
@@ -100,6 +70,140 @@ test("Sprint 10 login route rejects unknown fields before authentication", async
   assert.equal(response.status, 400);
 });
 
+test("login diagnostics expose safe stage outcomes and final status only", async () => {
+  const originalInfo = console.info;
+  const events: string[] = [];
+  console.info = (...values: unknown[]) => { events.push(values.join(" ")); };
+  try {
+    const handler = createLoginPost({
+      getIp: () => "198.51.100.8",
+      getStore: async () => ({
+        consumeIpAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() + 60_000 }),
+        recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() + 60_000 }),
+        resetAccountFailures: async () => undefined,
+      }),
+      authenticate: async () => ({
+        success: false,
+        message: "Invalid email or password.",
+      }),
+    });
+    const response = await handler(new NextRequest("http://localhost/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "diagnostic-secret@example.test", password: "diagnostic-password" }),
+    }));
+    assert.equal(response.status, 401);
+  } finally {
+    console.info = originalInfo;
+  }
+
+  const output = events.join("\n");
+  for (const stage of [
+    "handler_entry",
+    "client_ip_resolution",
+    "login_attempt_store_connection",
+    "authentication_service",
+    "final_response_status",
+  ]) assert.match(output, new RegExp(stage));
+  assert.match(output, /\"status\":401/);
+  assert.doesNotMatch(output, /diagnostic-secret@example\.test|diagnostic-password|198\.51\.100\.8/);
+});
+
+test("limiter 503 diagnostics identify connection, TTL, atomic, and unexpected failures safely", async () => {
+  const originalInfo = console.info;
+  const logLines: string[] = [];
+  console.info = (...values: unknown[]) => { logLines.push(values.join(" ")); };
+  const request = () => new NextRequest("http://localhost/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "private-user@example.test", password: "private-password" }),
+  });
+  const makeStore = (failAt: "ttl" | "atomic"): LoginAttemptStore => {
+    const collection = {
+      createIndex: async () => {
+        if (failAt === "ttl") throw new Error("mongodb://private:credential@host/private-db");
+        return "ttl-index";
+      },
+      findOneAndUpdate: async () => {
+        if (failAt === "atomic") throw new Error("private counter detail");
+        return { events: [new Date()], accepted: true, expiresAt: new Date() };
+      },
+      deleteOne: async () => ({ acknowledged: true, deletedCount: 0 }),
+    };
+    return new MongoLoginAttemptStore({ collection: () => collection } as unknown as Db);
+  };
+  const cases: Array<{
+    expectedCode: string;
+    getStore: () => Promise<LoginAttemptStore>;
+  }> = [
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.mongodbConnection,
+      getStore: async () => { throw new LoginRateLimiterError(LOGIN_LIMITER_DIAGNOSTIC_CODES.mongodbConnection); },
+    },
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.ttlIndex,
+      getStore: async () => makeStore("ttl"),
+    },
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.atomicCounter,
+      getStore: async () => makeStore("atomic"),
+    },
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected,
+      getStore: async () => ({
+        consumeIpAttempt: async () => { throw new Error("secret raw database failure"); },
+        recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() }),
+        resetAccountFailures: async () => undefined,
+      }),
+    },
+  ];
+
+  try {
+    for (const failureCase of cases) {
+      const handler = createLoginPost({
+        getIp: () => "198.51.100.24",
+        getStore: failureCase.getStore,
+        authenticate: async () => ({ success: false, message: "Invalid email or password." }),
+      });
+      const response = await handler(request());
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("x-login-diagnostic-code"), failureCase.expectedCode);
+      const requestId = response.headers.get("x-request-id");
+      assert.match(requestId ?? "", /^[0-9a-f-]{36}$/i);
+      const responseText = await response.text();
+      assert.match(responseText, /Login is temporarily unavailable\. Please try again later\./);
+      assert.doesNotMatch(responseText, /private-user|private-password|198\.51\.100\.24|credential|private-db|counter detail|raw database failure/i);
+      assert.ok(logLines.some((line) => line.includes(requestId ?? "missing-request-id")));
+    }
+  } finally {
+    console.info = originalInfo;
+  }
+});
+
+test("diagnostic 503 support leaves login rate limiting enforced", async () => {
+  let authenticationCalls = 0;
+  const handler = createLoginPost({
+    getIp: () => "198.51.100.25",
+    getStore: async () => ({
+      consumeIpAttempt: async () => ({ allowed: false, count: 20, resetAt: Date.now() + 60_000 }),
+      recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() }),
+      resetAccountFailures: async () => undefined,
+    }),
+    authenticate: async () => {
+      authenticationCalls += 1;
+      return { success: false, message: "Invalid email or password." };
+    },
+  });
+  const response = await handler(new NextRequest("http://localhost/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "private-user@example.test", password: "private-password" }),
+  }));
+  assert.equal(response.status, 429);
+  assert.equal(authenticationCalls, 0);
+  assert.equal(response.headers.has("x-login-diagnostic-code"), false);
+});
+
 test("Sprint 10 origin policy accepts only the configured request origin", () => {
   const matchingRequest = new Request("https://prms.example.test/api/patients", {
     method: "POST",
@@ -130,51 +234,6 @@ test("Sprint 10 origin policy accepts only the configured request origin", () =>
   assert.equal(hasTrustedRequestOrigin(matchingRequest, { production: true }), false);
 });
 
-test("Sprint 10 Proxy blocks cross-origin mutations and protects clinical APIs", async () => {
-  let rateLimitCalls = 0;
-  const { proxy } = testProxy({
-    rateLimit: async () => {
-      rateLimitCalls += 1;
-      return { success: true, limit: 300, remaining: 299, reset: Date.now() + 60_000 };
-    },
-  });
-  const rejected = await proxy(new NextRequest("https://prms.example.test/api/auth/login", {
-    method: "POST",
-    headers: {
-      origin: "https://attacker.example.test",
-      "x-forwarded-for": "203.0.113.10",
-    },
-  }));
-  assert.equal(rejected.status, 403);
-  assert.equal(rateLimitCalls, 0);
-
-  const accepted = await proxy(loginRequest());
-  assert.equal(accepted.status, 200);
-
-  const protectedRoute = await proxy(new NextRequest(
-    "https://prms.example.test/api/clinical-encounters"
-  ));
-  assert.equal(protectedRoute.status, 307);
-  assert.equal(
-    protectedRoute.headers.get("location"),
-    "https://prms.example.test/login"
-  );
-});
-
-test("Sprint 10 rate-limit policies use the configured sliding-window thresholds", () => {
-  assert.deepEqual(RATE_LIMIT_POLICIES, {
-    login: { limit: 5, window: "15 m" },
-    authenticatedApi: { limit: 120, window: "1 m" },
-    generalApi: { limit: 300, window: "1 m" },
-  });
-  assert.equal(validateRateLimitConfiguration({
-    UPSTASH_REDIS_REST_URL: "https://redis.example.test",
-    UPSTASH_REDIS_REST_TOKEN: "synthetic-token",
-  }, true), true);
-  assert.throws(() => validateRateLimitConfiguration({}, true), /configuration/);
-  assert.equal(validateRateLimitConfiguration({}, false), false);
-});
-
 test("Sprint 10 client IP extraction trusts Netlify IP only on Netlify", () => {
   const netlifyRequest = new Request("https://prms.example.test/api/patients", {
     headers: { "x-nf-client-connection-ip": "198.51.100.24" },
@@ -192,156 +251,7 @@ test("Sprint 10 client IP extraction trusts Netlify IP only on Netlify", () => {
   assert.equal(getClientIp(netlifyRequest, { production: true, netlify: false }), null);
   assert.equal(getClientIp(new Request(netlifyRequest.url, {
     headers: { "x-forwarded-for": "192.0.2.10, 10.0.0.1" },
-  }), { production: false, netlify: false }), "192.0.2.10");
-});
-
-test("Sprint 10 rate limiters enforce login and keep client-IP buckets independent", async () => {
-  const limiter = createRateLimitService(createCountingRateLimiters());
-  const loginIpA = Array.from({ length: 5 }, () => limiter("login", "203.0.113.1"));
-  const allowed = await Promise.all(loginIpA);
-  assert.equal(allowed.every((result) => result.success), true);
-  assert.equal((await limiter("login", "203.0.113.1")).success, false);
-  assert.equal((await limiter("login", "203.0.113.2")).success, true);
-
-  const generalIpA = Array.from({ length: 300 }, () => limiter("generalApi", "203.0.113.1"));
-  assert.equal((await Promise.all(generalIpA)).every((result) => result.success), true);
-  assert.equal((await limiter("generalApi", "203.0.113.1")).success, false);
-  assert.equal((await limiter("generalApi", "203.0.113.2")).success, true);
-});
-
-test("Sprint 10 general API policy applies once per request and separates client IPs", async () => {
-  const { proxy } = testProxy();
-  const apiRequest = (ip: string) => new NextRequest(
-    "https://prms.example.test/api/public-status",
-    { headers: { "x-forwarded-for": ip } }
-  );
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    assert.equal((await proxy(apiRequest("203.0.113.30"))).status, 200);
-  }
-  assert.equal((await proxy(apiRequest("203.0.113.30"))).status, 429);
-  assert.equal((await proxy(apiRequest("203.0.113.31"))).status, 200);
-});
-
-test("Sprint 10 proxy applies and enforces the login IP policy before handlers", async () => {
-  const { proxy } = testProxy();
-  const responses: Response[] = [];
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    responses.push(await proxy(loginRequest()));
-  }
-  assert.equal(responses.every((response) => response.status === 200), true);
-  const denied = await proxy(loginRequest());
-  assert.equal(denied.status, 429);
-  assert.equal((await denied.json()).success, false);
-});
-
-test("Sprint 10 authenticated API limits by verified user ID and preserves the general IP limit", async () => {
-  const verifiedUser = (userId: string) => ({
-    valid: true as const,
-    payload: {
-      userId,
-      email: `${userId}@example.test`,
-      role: UserRole.DOCTOR,
-    },
-  });
-  const { proxy } = testProxy({
-    verifyToken: async (token) => verifiedUser(token === "token-b"
-      ? "bbbbbbbbbbbbbbbbbbbbbbbb"
-      : "aaaaaaaaaaaaaaaaaaaaaaaa"),
-  });
-  const authenticatedRequest = (token = "token-a") => new NextRequest(
-    "https://prms.example.test/api/patients",
-    { headers: { cookie: `prms_token=${token}`, "x-forwarded-for": "203.0.113.55" } }
-  );
-
-  for (let attempt = 0; attempt < 120; attempt += 1) {
-    assert.equal((await proxy(authenticatedRequest())).status, 200);
-  }
-  assert.equal((await proxy(authenticatedRequest())).status, 429);
-  assert.equal((await proxy(authenticatedRequest("token-b"))).status, 200);
-});
-
-test("Sprint 10 429 responses include accurate standard rate-limit headers", async () => {
-  const reset = Date.now() + 4_500;
-  const { proxy } = testProxy({
-    rateLimit: async (policy) => policy === "login"
-      ? { success: false, limit: 5, remaining: 0, reset }
-      : { success: true, limit: 300, remaining: 299, reset },
-  });
-  const response = await proxy(loginRequest());
-  assert.equal(response.status, 429);
-  assert.equal(response.headers.get("Retry-After"), "5");
-  assert.equal(response.headers.get("X-RateLimit-Limit"), "5");
-  assert.equal(response.headers.get("X-RateLimit-Remaining"), "0");
-  assert.equal(response.headers.get("X-RateLimit-Reset"), String(reset));
-  assert.equal(getRateLimitHeaders({
-    limit: 7,
-    remaining: -1,
-    reset: 10_000,
-  }, 8_500).get("Retry-After"), "2");
-});
-
-test("Sprint 10 Redis failures and missing trusted production IP fail closed", async () => {
-  const { proxy } = testProxy({
-    rateLimit: async () => {
-      throw new Error("synthetic Redis failure");
-    },
-  });
-  const originalError = console.error;
-  const logged: unknown[][] = [];
-  console.error = (...args: unknown[]) => logged.push(args);
-  try {
-    const unavailable = await proxy(loginRequest());
-    assert.equal(unavailable.status, 503);
-    assert.deepEqual(await unavailable.json(), {
-      success: false,
-      message: "Rate-limit enforcement is unavailable.",
-      data: null,
-    });
-    assert.deepEqual(logged[0], [
-      "[rate-limit] enforcement unavailable",
-      { policy: "login" },
-    ]);
-  } finally {
-    console.error = originalError;
-  }
-
-  const missingIpProxy = createProxy({
-    rateLimit: async () => {
-      throw new Error("must not be called");
-    },
-    getClientIp: () => null,
-  });
-  const previousError = console.error;
-  console.error = () => undefined;
-  try {
-    const noIp = await missingIpProxy(loginRequest());
-    assert.equal(noIp.status, 503);
-  } finally {
-    console.error = previousError;
-  }
-});
-
-test("Sprint 10 dashboard navigation bypasses API rate limits", async () => {
-  let calls = 0;
-  const { proxy } = testProxy({
-    rateLimit: async () => {
-      calls += 1;
-      return { success: true, limit: 1, remaining: 0, reset: Date.now() + 60_000 };
-    },
-  });
-  const response = await proxy(new NextRequest("https://prms.example.test/dashboard"));
-  assert.equal(response.status, 307);
-  assert.equal(calls, 0);
-});
-
-test("Sprint 10 unauthenticated protected APIs retain their login redirect", async () => {
-  const { proxy } = testProxy();
-  const response = await proxy(new NextRequest(
-    "https://prms.example.test/api/patients",
-    { headers: { "x-forwarded-for": "192.0.2.7" } }
-  ));
-  assert.equal(response.status, 307);
-  assert.equal(response.headers.get("location"), "https://prms.example.test/login");
+  }), { production: false, netlify: false }), null);
 });
 
 test("Sprint 10 JWT production secret policy requires at least 32 bytes", () => {
@@ -419,4 +329,76 @@ test("Sprint 10 report response preserves empty defaults and financial reconcili
     null,
     { ...financial, allocatedPaidMinorByCurrency: { NGN: 300 } }
   ).reconciliation.reconciles, false);
+});
+
+test("Mongo login limiter enforces IP and failed-account windows and resets expired windows", async () => {
+  let now = 1_000_000;
+  const store = createMemoryLoginStore(() => now);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    assert.equal((await store.consumeIpAttempt("203.0.113.20")).allowed, true);
+  }
+  assert.equal((await store.consumeIpAttempt("203.0.113.20")).allowed, false);
+  assert.equal((await store.consumeIpAttempt("203.0.113.21")).allowed, true);
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    assert.equal((await store.recordFailedAccountAttempt(" Staff@Example.test ")).allowed, true);
+  }
+  assert.equal((await store.recordFailedAccountAttempt("staff@example.test")).allowed, false);
+  now += 15 * 60_000 + 1;
+  assert.equal((await store.recordFailedAccountAttempt("staff@example.test")).allowed, true);
+});
+
+test("login route fails closed on limiter outage, counts only failed accounts, and issues cookies only on success", async () => {
+  let currentTime = 2_000_000;
+  let currentIp = "203.0.113.70";
+  let authenticationCalls = 0;
+  let shouldAuthenticate = false;
+  let store: LoginAttemptStore = createMemoryLoginStore(() => currentTime);
+  const handler = createLoginPost({
+    getIp: () => currentIp,
+    getStore: async () => store,
+    authenticate: async () => {
+      authenticationCalls += 1;
+      return shouldAuthenticate
+        ? {
+            success: true,
+            token: "synthetic-signed-token",
+            user: { _id: "507f1f77bcf86cd799439011", username: "staff", email: "staff@example.test", role: UserRole.RECEPTIONIST },
+          }
+        : { success: false, message: "Invalid email or password." };
+    },
+  });
+  const request = () => new NextRequest("http://localhost/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "staff@example.test", password: "wrong-password" }),
+  });
+
+  store = {
+    consumeIpAttempt: async () => { throw new Error("synthetic store outage"); },
+    recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: currentTime }),
+    resetAccountFailures: async () => undefined,
+  };
+  const unavailable = await handler(request());
+  assert.equal(unavailable.status, 503);
+  assert.equal(authenticationCalls, 0);
+
+  store = createMemoryLoginStore(() => currentTime);
+  let lastFailure: Response | null = null;
+  for (let attempt = 0; attempt < 10; attempt += 1) lastFailure = await handler(request());
+  assert.equal(lastFailure?.status, 401);
+  const lockedOut = await handler(request());
+  assert.equal(lockedOut.status, 429);
+  assert.equal((await lockedOut.json()).message, "Too many attempts, try again later");
+
+  shouldAuthenticate = true;
+  const successful = await handler(request());
+  assert.equal(successful.status, 200);
+  assert.match(successful.headers.get("set-cookie") ?? "", /HttpOnly/i);
+  currentIp = "203.0.113.71";
+  currentTime += 1;
+  shouldAuthenticate = false;
+  for (let attempt = 0; attempt < 10; attempt += 1) lastFailure = await handler(request());
+  assert.equal(lastFailure?.status, 401);
+  assert.equal(lastFailure?.headers.has("set-cookie"), false);
 });

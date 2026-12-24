@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateBillingRequest, requireBillingRole } from "@/lib/billingAuthorization";
 import { UserRole } from "@/types";
@@ -5,7 +6,7 @@ import { successResponse, errorResponse } from "@/utils/apiResponse";
 import { sprint8ServerError } from "@/utils/sprint8ApiResponse";
 import { getInvoice } from "@/services/billingService";
 
-export async function GET(
+async function GETHandler (
   request: NextRequest,
   { params }: { params: Promise<{ invoiceId: string }> }
 ): Promise<NextResponse> {
@@ -23,3 +24,6 @@ export async function GET(
     return sprint8ServerError("[GET /api/billing/invoices]", "Unable to retrieve invoice.", error);
   }
 }
+
+
+export const GET = withApiRateLimit(GETHandler);

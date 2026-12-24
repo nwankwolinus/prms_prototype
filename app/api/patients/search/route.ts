@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 /**
  * app/api/patients/search/route.ts
  *
@@ -59,7 +60,7 @@ import { authorizePatientRequest, PATIENT_READ_ROLES } from "@/lib/patientAuthor
  *
  * CC = 2
  */
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function GETHandler (request: NextRequest): Promise<NextResponse> {
   const authorizationError = await authorizePatientRequest(request, PATIENT_READ_ROLES);
   if (authorizationError) return authorizationError;
 
@@ -111,3 +112,5 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return errorResponse("An unexpected error occurred. Please try again.", 500);
   }
 }
+
+export const GET = withApiRateLimit(GETHandler);
