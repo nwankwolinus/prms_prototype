@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateBillingRequest, requireBillingRole } from "@/lib/billingAuthorization";
 import { UserRole } from "@/types";
@@ -5,7 +6,7 @@ import { successResponse, errorResponse } from "@/utils/apiResponse";
 import { readSprint8Body, sprint8ServerError } from "@/utils/sprint8ApiResponse";
 import { createInvoice, listInvoices } from "@/services/billingService";
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function GETHandler (request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateBillingRequest(request);
   if (!auth.authorized) return auth.response;
   const denied = requireBillingRole(auth.actor, [UserRole.ADMIN, UserRole.RECEPTIONIST]);
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function POSTHandler (request: NextRequest): Promise<NextResponse> {
   const auth = await authenticateBillingRequest(request);
   if (!auth.authorized) return auth.response;
   const denied = requireBillingRole(auth.actor, [UserRole.RECEPTIONIST]);
@@ -38,3 +39,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return sprint8ServerError("[POST /api/billing/invoices]", "Unable to create invoice.", error);
   }
 }
+
+
+export const GET = withApiRateLimit(GETHandler);
+export const POST = withApiRateLimit(POSTHandler);

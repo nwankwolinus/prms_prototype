@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateClinicalEncounterRequest,
@@ -25,7 +26,7 @@ const FAILURE_STATUS: Record<ClinicalEncounterFailureReason, number> = {
   SERVER_ERROR: 500,
 };
 
-export async function GET(
+async function GETHandler (
   request: NextRequest,
   { params }: RouteContext
 ): Promise<NextResponse> {
@@ -49,7 +50,7 @@ export async function GET(
   });
 }
 
-export async function PUT(
+async function PUTHandler (
   request: NextRequest,
   { params }: RouteContext
 ): Promise<NextResponse> {
@@ -89,3 +90,7 @@ export async function PUT(
     return errorResponse("Unable to update the encounter.", 500);
   }
 }
+
+
+export const GET = withApiRateLimit(GETHandler);
+export const PUT = withApiRateLimit(PUTHandler);

@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 /**
  * app/api/auth/logout/route.ts
  *
@@ -48,7 +49,7 @@ import { AUTH_COOKIE_NAME } from "@/utils/constants";
  *
  * CC = 1
  */
-export async function POST(): Promise<NextResponse> {
+async function POSTHandler (): Promise<NextResponse> {
   const response = successResponse("Logged out successfully.", null, 200);
 
   // Overwrite the auth cookie with an identical name but maxAge of 0.
@@ -63,3 +64,5 @@ export async function POST(): Promise<NextResponse> {
 
   return response;
 }
+
+export const POST = withApiRateLimit(POSTHandler);

@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateAppointmentRequest,
@@ -15,7 +16,7 @@ interface RouteContext {
   params: Promise<{ appointmentId: string }>;
 }
 
-export async function PATCH(
+async function PATCHHandler (
   request: NextRequest,
   context: RouteContext
 ): Promise<NextResponse> {
@@ -47,3 +48,6 @@ export async function PATCH(
     return errorResponse("Unable to reschedule the appointment.", 500);
   }
 }
+
+
+export const PATCH = withApiRateLimit(PATCHHandler);

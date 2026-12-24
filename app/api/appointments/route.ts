@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateAppointmentRequest,
@@ -24,7 +25,7 @@ function getUniqueQuery(request: NextRequest): Record<string, string> | null {
   return query;
 }
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+async function GETHandler (request: NextRequest): Promise<NextResponse> {
   const authentication = await authenticateAppointmentRequest(request, "list");
   if (!authentication.authorized) return authentication.response;
   const roleError = authorizeAppointmentRole(authentication.actor.role, "list");
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   });
 }
 
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function POSTHandler (request: NextRequest): Promise<NextResponse> {
   const authentication = await authenticateAppointmentRequest(request, "create");
   if (!authentication.authorized) return authentication.response;
   const roleError = authorizeAppointmentRole(authentication.actor.role, "create");
@@ -67,3 +68,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     return errorResponse("Unable to create the appointment.", 500);
   }
 }
+
+
+export const GET = withApiRateLimit(GETHandler);
+export const POST = withApiRateLimit(POSTHandler);

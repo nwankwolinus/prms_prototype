@@ -489,12 +489,14 @@ configured seed URI, owner-approved exact host allowlist, and matching
 `--confirm-host`, `--confirm-database`, and `--environment=development|test`
 arguments. The example environment file contains placeholders only.
 
-Copy `.env.example` to `.env.local` for local development and configure Upstash
-Redis REST URL/token for API requests. Configure a random JWT secret of at
-least 32 bytes and `APP_ORIGIN` to the canonical application origin before
-production use. Deployments must also provide `UPSTASH_REDIS_REST_URL` and
-`UPSTASH_REDIS_REST_TOKEN` in the Netlify environment configuration. Sprint 10
-does not deploy the application or connect to a production database.
+Copy `.env.example` to `.env.local` for local development. API rate limiting
+uses MongoDB configured through `MONGODB_URI`; MongoDB 4.2 or later is required
+for the atomic update pipeline. Configure a random JWT secret of at least 32
+bytes and `APP_ORIGIN` to the canonical application origin before production
+use. Netlify deployments must provide `MONGODB_URI`, `JWT_SECRET`, and
+`APP_ORIGIN` in the site's environment configuration. See
+[`docs/api-rate-limiting.md`](./docs/api-rate-limiting.md) for the collection,
+permissions, and deployment preview checks.
 
 Run Sprint 10 unit checks with `npm run test:sprint10`; `npm test` includes
 them with the Sprint 5–9 suites. Live database suites must use the explicit,
@@ -517,6 +519,5 @@ maximum CC 19, and 8 functions above CC 10. The Sprint 10 report contains the
 full Halstead comparison and remaining high-complexity list. No production
 deployment was performed. The current local environment lacks `APP_ORIGIN`
 and its JWT secret is under the production minimum; provide those values and
-Upstash credentials before any production deployment. Rate-limiting policies,
-trusted Netlify IP source, 429/503 behavior, and configuration steps are
-documented in the Sprint 10 review report.
+Rate-limiting policies, trusted Netlify IP source, 429/503 behavior, and
+configuration steps are documented in the API rate-limit guide.

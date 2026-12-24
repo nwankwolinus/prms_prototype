@@ -1,3 +1,4 @@
+import { withApiRateLimit } from "@/lib/apiRateLimit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateClinicalEncounterRequest,
@@ -15,7 +16,7 @@ interface RouteContext {
   params: Promise<{ encounterId: string }>;
 }
 
-export async function POST(
+async function POSTHandler (
   request: NextRequest,
   { params }: RouteContext
 ): Promise<NextResponse> {
@@ -45,3 +46,6 @@ export async function POST(
     return errorResponse("Unable to add consultation note.", 500);
   }
 }
+
+
+export const POST = withApiRateLimit(POSTHandler);
