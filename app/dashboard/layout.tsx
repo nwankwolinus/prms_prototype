@@ -24,7 +24,7 @@ export default async function DashboardLayout({
   const tokenResult = await verifyToken(token);
   if (!tokenResult.valid) redirect("/login");
   const user = await getCurrentUser(tokenResult.payload.userId);
-  if (!user) redirect("/login");
+  if (!user) redirect("/session-expired");
   const userRole = user.role ?? UserRole.RECEPTIONIST;
   const userEmail = user.email;
 
