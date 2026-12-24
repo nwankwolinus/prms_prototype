@@ -143,6 +143,16 @@ test("only login and logout are exempt from API rate-limit wrapping", () => {
   assert.deepEqual([...foundExemptions].sort(), [...expectedExemptions].sort());
 });
 
+test("DashboardShell delegates logout to the shared LogoutButton", () => {
+  const shell = fs.readFileSync(
+    path.join(process.cwd(), "components/layout/DashboardShell.tsx"),
+    "utf8"
+  );
+  assert.match(shell, /import LogoutButton from "@\/components\/ui\/LogoutButton"/);
+  assert.doesNotMatch(shell, /fetch\s*\(\s*["'`]\/api\/auth\/logout/);
+  assert.doesNotMatch(shell, /handleSignOut/);
+});
+
 test("logout clears the cookie without consulting the rate-limit store or reading a body", async () => {
   let storeCalls = 0;
   setApiRateLimitTestOverrides({

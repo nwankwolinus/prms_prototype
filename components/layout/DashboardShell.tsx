@@ -13,15 +13,17 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { UserRole } from "@/types";
-import { LOGIN_ROUTE } from "@/utils/constants";
 import Badge from "@/components/ui/Badge";
 import Dropdown from "@/components/ui/Dropdown";
+import LogoutButton from "@/components/ui/LogoutButton";
+import Logo from "@/components/ui/Logo";
 import { DashboardRoleContext } from "@/components/layout/DashboardRoleContext";
+import PageHeader from "@/components/ui/PageHeader";
 
 interface DashboardShellProps {
   userRole: UserRole;
@@ -132,12 +134,12 @@ const ROLE_LABELS: Record<UserRole, string> = {
   [UserRole.LABORATORY_TECHNICIAN]: "Laboratory Technician",
 };
 
-const ROLE_BADGE_VARIANT: Record<UserRole, "primary" | "teal" | "neutral"> = {
-  [UserRole.ADMIN]: "primary",
-  [UserRole.DOCTOR]: "teal",
-  [UserRole.RECEPTIONIST]: "neutral",
-  [UserRole.PHARMACIST]: "teal",
-  [UserRole.LABORATORY_TECHNICIAN]: "primary",
+const ROLE_ACCENT_TOKEN: Record<UserRole, string> = {
+  [UserRole.ADMIN]: "var(--role-accent-administrator)",
+  [UserRole.DOCTOR]: "var(--role-accent-doctor)",
+  [UserRole.RECEPTIONIST]: "var(--role-accent-receptionist)",
+  [UserRole.PHARMACIST]: "var(--role-accent-pharmacist)",
+  [UserRole.LABORATORY_TECHNICIAN]: "var(--role-accent-laboratory-technician)",
 };
 
 function getRoleLabel(role: string): string {
@@ -215,12 +217,13 @@ export default function DashboardShell({
   children,
 }: DashboardShellProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const mainAreaRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  const wasMobileOpen = useRef(false);
   const reducedMotion = useReducedMotion();
 
   const visibleNavItems = NAV_ITEMS.filter((item) =>
@@ -231,23 +234,11 @@ export default function DashboardShell({
 
   useGSAP(
     () => {
-      if (!sidebarRef.current) return;
-      gsap.to(sidebarRef.current, {
-        width: sidebarCollapsed ? 80 : 256,
-        duration: reducedMotion ? 0 : 0.24,
-        ease: "power2.out",
-      });
-    },
-    { dependencies: [sidebarCollapsed, reducedMotion], scope: sidebarRef }
-  );
-
-  useGSAP(
-    () => {
       if (!contentRef.current || reducedMotion) return;
       gsap.fromTo(
         contentRef.current,
         { opacity: 0, y: 8 },
-        { opacity: 1, y: 0, duration: 0.22, ease: "power2.out" }
+        { opacity: 1, y: 0, duration: 0.18, ease: "power2.out" }
       );
     },
     { dependencies: [pathname, reducedMotion], scope: contentRef }
@@ -256,28 +247,65 @@ export default function DashboardShell({
   useEffect(() => {
     if (!mobileOpen) return;
 
+    const sidebar = sidebarRef.current;
+    const mainArea = mainAreaRef.current;
+    const drawer = drawerRef.current;
+    const menuTrigger = menuButtonRef.current;
+    const previousOverflow = document.body.style.overflow;
+    const previousSidebarInert = sidebar?.inert ?? false;
+    const previousMainInert = mainArea?.inert ?? false;
+    document.body.style.overflow = "hidden";
+    if (sidebar) sidebar.inert = true;
+    if (mainArea) mainArea.inert = true;
+
+    const focusables = () =>
+      drawer?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      ) ?? [];
+    const first = focusables()[0];
+    (first ?? drawer)?.focus();
+
     function handleEscape(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        event.preventDefault();
         setMobileOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const items = focusables();
+      if (items.length === 0) {
+        event.preventDefault();
+        drawer?.focus();
+        return;
+      }
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === firstItem || !drawer?.contains(document.activeElement))) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && (document.activeElement === lastItem || !drawer?.contains(document.activeElement))) {
+        event.preventDefault();
+        firstItem.focus();
       }
     }
 
     document.addEventListener("keydown", handleEscape);
-    return () => document.removeEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+      document.body.style.overflow = previousOverflow;
+      if (sidebar) sidebar.inert = previousSidebarInert;
+      if (mainArea) mainArea.inert = previousMainInert;
+      if (wasMobileOpen.current) menuTrigger?.focus();
+    };
   }, [mobileOpen]);
 
-  async function handleSignOut() {
-    setIsLoggingOut(true);
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-    } finally {
-      router.push(LOGIN_ROUTE);
-      router.refresh();
-    }
-  }
+  useEffect(() => {
+    wasMobileOpen.current = mobileOpen;
+  }, [mobileOpen]);
 
-  function renderNavList(collapsed: boolean, onNavigate?: () => void) {
-    const navigationId = collapsed ? "collapsed" : "expanded";
+  function renderNavList(onNavigate?: () => void) {
+    const navigationId = "main";
     return (
       <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Main navigation">
         {NAV_SECTIONS.map((section) => {
@@ -287,11 +315,9 @@ export default function DashboardShell({
           if (sectionItems.length === 0) return null;
           return (
             <section key={section} className="mb-4 last:mb-0">
-              {!collapsed && (
-                <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
+              <p className="mb-2 px-3 text-caption font-semibold uppercase tracking-[0.14em] text-text-muted">
                   {section}
-                </p>
-              )}
+              </p>
               <ul className="space-y-1">
                 {sectionItems.map((item) => {
                   const active = isNavActive(pathname, item.href);
@@ -300,15 +326,13 @@ export default function DashboardShell({
                       <Link
                         href={item.href}
                         onClick={onNavigate}
-                        title={collapsed ? item.label : undefined}
                         aria-current={active ? "page" : undefined}
                         className={[
                           "group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-150",
-                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600",
-                          collapsed ? "justify-center" : "",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
                           active
-                            ? "text-blue-700"
-                            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                            ? "bg-surface-subtle font-bold text-brand"
+                            : "text-text-secondary hover:bg-surface-subtle hover:text-text-primary",
                         ]
                           .join(" ")
                           .trim()}
@@ -316,15 +340,15 @@ export default function DashboardShell({
                         {active && (
                           <motion.span
                             layoutId={`nav-active-${navigationId}`}
-                            className="absolute inset-0 rounded-lg bg-blue-50"
+                            className="absolute inset-y-1 left-0 w-[3px] rounded-r bg-brand"
                             transition={{ duration: reducedMotion ? 0 : 0.18 }}
                           />
                         )}
                         <svg
-                          className={`relative h-5 w-5 shrink-0 transition-colors ${
+                            className={`relative h-5 w-5 shrink-0 transition-colors duration-150 ${
                             active
-                              ? "text-blue-700"
-                              : "text-slate-400 group-hover:text-slate-600"
+                              ? "text-brand"
+                              : "text-text-muted group-hover:text-text-secondary"
                           }`}
                           fill="none"
                           viewBox="0 0 24 24"
@@ -338,9 +362,7 @@ export default function DashboardShell({
                             d={item.icon}
                           />
                         </svg>
-                        {!collapsed && (
-                          <span className="relative truncate">{item.label}</span>
-                        )}
+                        <span className="relative truncate">{item.label}</span>
                       </Link>
                     </li>
                   );
@@ -355,94 +377,57 @@ export default function DashboardShell({
 
   return (
     <DashboardRoleContext.Provider value={userRole}>
-    <div className="flex min-h-screen bg-slate-50">
+    <>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-control focus:bg-surface-raised focus:px-4 focus:py-3 focus:text-text-primary focus:shadow-popover"
+      >
+        Skip to main content
+      </a>
+    <div className="flex min-h-screen overflow-x-hidden bg-surface-page">
       {/* Desktop Sidebar */}
       <aside
         ref={sidebarRef}
-        style={{ width: sidebarCollapsed ? 80 : 256 }}
-        className="hidden shrink-0 flex-col border-r border-slate-200 bg-white lg:flex"
+        className="hidden w-[264px] shrink-0 flex-col border-r border-border-subtle bg-surface-raised lg:fixed lg:inset-y-0 lg:flex"
       >
-        <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
+        <div className="flex h-16 items-center border-b border-border-subtle px-4">
           <Link
             href="/dashboard"
-            className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            aria-label="PRMS dashboard"
+            className="flex items-center gap-2.5 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-700 shadow-xs">
-              <svg
-                className="h-5 w-5 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2.25}
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-            </div>
-            {!sidebarCollapsed && (
-              <div className="leading-tight">
-                <span className="block text-sm font-bold tracking-tight text-slate-900">
-                  PRMS
-                </span>
-                <span className="block text-[11px] font-medium text-slate-500">
-                  Healthcare Records
-                </span>
-              </div>
-            )}
+            <Logo />
           </Link>
-
-          <motion.button
-            type="button"
-            onClick={() => setSidebarCollapsed((prev) => !prev)}
-            whileTap={reducedMotion ? undefined : { scale: 0.96 }}
-            aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-          >
-            <svg
-              className={`h-4 w-4 transition-transform duration-200 ${
-                sidebarCollapsed ? "rotate-180" : ""
-              }`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15 19l-7-7 7-7"
-              />
-            </svg>
-          </motion.button>
         </div>
 
-        {renderNavList(sidebarCollapsed)}
+        <div className="flex border-b border-border-subtle px-4 py-3">
+          <span
+            className="mr-2 block w-1 shrink-0 rounded-full"
+            style={{ backgroundColor: ROLE_ACCENT_TOKEN[userRole] }}
+            aria-hidden="true"
+          />
+          <Badge variant="neutral">
+            {getRoleLabel(userRole)}
+          </Badge>
+        </div>
 
-        <div className="border-t border-slate-200 p-3">
+        {renderNavList()}
+
+        <div className="mt-auto border-t border-border-subtle p-3">
           <div
-            className={`flex items-center gap-3 rounded-lg bg-slate-50 p-2.5 ${
-              sidebarCollapsed ? "justify-center" : ""
-            }`}
+            className="flex items-center gap-3 rounded-container bg-surface-page p-2.5"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-caption font-semibold text-brand">
               {initial}
             </div>
-            {!sidebarCollapsed && (
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-medium text-slate-900">
-                  {userEmail}
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  {getRoleLabel(userRole)}
-                </p>
-              </div>
-            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-caption font-medium text-text-primary">{userEmail}</p>
+              <p className="text-caption text-text-muted">{getRoleLabel(userRole)}</p>
+            </div>
           </div>
+          <LogoutButton
+            className="mt-2 w-full justify-start"
+          />
         </div>
       </aside>
 
@@ -458,51 +443,31 @@ export default function DashboardShell({
             role="dialog"
             aria-modal="true"
             aria-label="Mobile navigation"
+            id="mobile-navigation-drawer"
           >
             <motion.div
-              className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
+              className="fixed inset-0 bg-text-primary/50"
               onClick={() => setMobileOpen(false)}
               aria-hidden="true"
             />
             <motion.aside
+              ref={drawerRef}
+              tabIndex={-1}
               initial={reducedMotion ? false : { x: "-100%" }}
               animate={{ x: 0 }}
               exit={reducedMotion ? undefined : { x: "-100%" }}
-              transition={{ duration: reducedMotion ? 0 : 0.24, ease: "easeOut" }}
-              className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl"
+              transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
+              className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-surface-raised shadow-popover outline-none"
             >
-            <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5">
+            <div className="flex h-16 items-center justify-between border-b border-border-subtle px-5">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-700">
-                  <svg
-                    className="h-5 w-5 text-white"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2.25}
-                    aria-hidden="true"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M12 4v16m8-8H4"
-                    />
-                  </svg>
-                </div>
-                <div className="leading-tight">
-                  <span className="block text-sm font-bold text-slate-900">
-                    PRMS
-                  </span>
-                  <span className="block text-[11px] text-slate-500">
-                    Healthcare Records
-                  </span>
-                </div>
+                <Logo />
               </div>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation menu"
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="rounded-control p-1.5 text-text-muted hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <svg
                   className="h-5 w-5"
@@ -521,30 +486,31 @@ export default function DashboardShell({
               </button>
             </div>
 
-            {renderNavList(false, () => setMobileOpen(false))}
+            <div className="flex border-b border-border-subtle px-4 py-3">
+              <span className="mr-2 block w-1 shrink-0 rounded-full" style={{ backgroundColor: ROLE_ACCENT_TOKEN[userRole] }} aria-hidden="true" />
+              <Badge variant="neutral">{getRoleLabel(userRole)}</Badge>
+            </div>
 
-            <div className="border-t border-slate-200 p-4">
+        {renderNavList(() => setMobileOpen(false))}
+
+            <div className="mt-auto border-t border-border-subtle p-4">
               <div className="mb-3 flex items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-subtle text-caption font-semibold text-brand">
                   {initial}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-slate-900">
+                  <p className="truncate text-caption font-semibold text-text-primary">
                     {userEmail}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-caption text-text-muted">
                     {getRoleLabel(userRole)}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                disabled={isLoggingOut}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-              >
-                {isLoggingOut ? "Signing out..." : "Sign out"}
-              </button>
+              <LogoutButton
+                className="w-full justify-center border border-border-subtle bg-surface-subtle"
+                onLogoutStart={() => setMobileOpen(false)}
+              />
             </div>
             </motion.aside>
           </motion.div>
@@ -552,14 +518,17 @@ export default function DashboardShell({
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-6 lg:px-8">
+      <div ref={mainAreaRef} className="flex min-w-0 flex-1 flex-col lg:ml-[264px]">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-border-subtle bg-surface-raised px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
+              ref={menuButtonRef}
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 lg:hidden"
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-navigation-drawer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-control border border-border-subtle text-text-secondary transition-colors duration-150 hover:bg-surface-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring lg:hidden"
             >
               <svg
                 className="h-5 w-5"
@@ -577,21 +546,16 @@ export default function DashboardShell({
               </svg>
             </button>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                <span>PRMS</span>
-                <span aria-hidden="true">/</span>
-                <span>{pageMeta.section}</span>
-              </div>
-              <p className="truncate text-sm font-semibold text-slate-900 sm:text-base">
-                {pageMeta.title}
-              </p>
-            </div>
+            <Link href="/dashboard" className="lg:hidden" aria-label="PRMS dashboard">
+              <Logo />
+            </Link>
+
+            <p className="hidden min-w-0 truncate text-caption text-text-muted lg:block">{pageMeta.section}</p>
           </div>
 
           <div className="flex items-center gap-3">
             <Badge
-              variant={ROLE_BADGE_VARIANT[userRole] ?? "neutral"}
+              variant="neutral"
               dot
               className="hidden sm:inline-flex"
             >
@@ -601,17 +565,17 @@ export default function DashboardShell({
             <Dropdown
               menuLabel="User account menu"
               trigger={(isOpen) => (
-                <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left transition-colors hover:bg-slate-50">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
+                <div className="flex items-center gap-2 rounded-control border border-border-subtle bg-surface-raised px-2.5 py-1.5 text-left transition-colors duration-150 hover:bg-surface-subtle">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-subtle text-caption font-semibold text-brand">
                     {initial}
                   </div>
                   <div className="hidden text-left md:block">
-                    <p className="max-w-[150px] truncate text-xs font-medium text-slate-900">
+                    <p className="max-w-[150px] truncate text-caption font-medium text-text-primary">
                       {userEmail}
                     </p>
                   </div>
                   <svg
-                    className={`h-4 w-4 text-slate-400 transition-transform duration-150 ${
+                    className={`h-4 w-4 text-text-muted transition-transform duration-150 ${
                       isOpen ? "rotate-180" : ""
                     }`}
                     viewBox="0 0 20 20"
@@ -629,41 +593,20 @@ export default function DashboardShell({
             >
               {(close) => (
                 <div>
-                  <div className="border-b border-slate-100 px-4 py-2.5">
-                    <p className="truncate text-xs font-semibold text-slate-900">
+                  <div className="border-b border-border-subtle px-4 py-2.5">
+                    <p className="truncate text-caption font-semibold text-text-primary">
                       {userEmail}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-caption text-text-muted">
                       Signed in as {getRoleLabel(userRole)}
                     </p>
                   </div>
                   <div className="py-1">
-                    <button
-                      type="button"
+                    <LogoutButton
                       role="menuitem"
-                      disabled={isLoggingOut}
-                      onClick={() => {
-                        close();
-                        handleSignOut();
-                      }}
-                      className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50"
-                    >
-                      <svg
-                        className="h-4 w-4"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                        />
-                      </svg>
-                      <span>{isLoggingOut ? "Signing out..." : "Sign out"}</span>
-                    </button>
+                      onLogoutStart={close}
+                      className="w-full rounded-none px-4 py-2 text-left text-status-danger-fg hover:bg-status-danger-bg"
+                    />
                   </div>
                 </div>
               )}
@@ -671,11 +614,15 @@ export default function DashboardShell({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div ref={contentRef} className="mx-auto max-w-6xl">{children}</div>
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div ref={contentRef} className="mx-auto max-w-6xl">
+            <PageHeader title={pageMeta.title} className="mb-6" />
+            {children}
+          </div>
         </main>
       </div>
     </div>
+    </>
     </DashboardRoleContext.Provider>
   );
 }

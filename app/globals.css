@@ -68,6 +68,13 @@
   --color-status-info-fg: #514a44;
   --color-status-info-bg: #f2eee9;
 
+  /* Role identity accents are decorative and separate from status/action tokens. */
+  --role-accent-receptionist: #d97757;
+  --role-accent-doctor: #4f6c54;
+  --role-accent-pharmacist: #c4512d;
+  --role-accent-laboratory-technician: #9f2d27;
+  --role-accent-administrator: #292522;
+
   --text-caption: 0.75rem;
   --text-caption--line-height: 1rem;
   --text-body-sm: 0.875rem;

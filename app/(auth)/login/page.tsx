@@ -8,6 +8,7 @@
 
 import type { Metadata } from "next";
 import LoginForm from "@/components/forms/LoginForm";
+import Logo from "@/components/ui/Logo";
 
 export const metadata: Metadata = {
   title: "Sign In — PRMS",
@@ -42,26 +43,8 @@ export default function LoginPage() {
       >
         <div>
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 shadow-sm">
-              <svg
-                className="h-5 w-5 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2.25}
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-            </div>
+            <Logo />
             <div>
-              <p className="text-base font-semibold tracking-tight text-white">
-                PRMS
-              </p>
               <p className="text-xs text-slate-400">
                 Patient Record Management System
               </p>
@@ -126,22 +109,7 @@ export default function LoginPage() {
         <div className="animate-fade-in-up w-full max-w-md">
           {/* Mobile / Tablet Compact Brand Header */}
           <div className="mb-8 text-center lg:hidden">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-700 shadow-sm">
-              <svg
-                className="h-6 w-6 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2.25}
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-            </div>
+            <Logo className="justify-center" />
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
               Patient Record Management System
             </h1>
