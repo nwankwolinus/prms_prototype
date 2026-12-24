@@ -1,9 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { successResponse, errorResponse, isMalformedJsonError } from "@/utils/apiResponse";
 import { AUTH_COOKIE_NAME } from "@/utils/constants";
 import type { PublicUser } from "@/types";
 import { LoginRequestSchema } from "@/types/auth";
-import type { LoginAttemptStore } from "@/lib/loginRateLimit";
+import {
+  LOGIN_LIMITER_DIAGNOSTIC_CODES,
+  LoginRateLimiterError,
+  type LoginAttemptStore,
+  type LoginLimiterDiagnosticCode,
+} from "@/lib/loginRateLimit";
 import type { AuthResult } from "@/services/authService";
 
 const COOKIE_CONFIG = {
@@ -30,6 +36,7 @@ interface LoginRouteDependencies {
 
 export function createLoginPost(dependencies: LoginRouteDependencies) {
   return async function POST(request: NextRequest): Promise<NextResponse> {
+    const requestId = randomUUID();
     const requestStartedAt = Date.now();
     let authenticationStartedAt: number | undefined;
     const logStage = (stage: string, outcome: "started" | "success" | "failure" | "complete", startedAt?: number) => {
@@ -37,6 +44,7 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
         event: "login_diagnostic",
         stage,
         outcome,
+        requestId,
         elapsedMs: startedAt === undefined ? 0 : Date.now() - startedAt,
       }));
     };
@@ -45,11 +53,23 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
         event: "login_diagnostic",
         stage: "final_response_status",
         outcome: response.status >= 500 ? "failure" : "success",
+        requestId,
         elapsedMs: Date.now() - requestStartedAt,
         status: response.status,
       }));
       return response;
     };
+    const limiterUnavailable = (diagnosticCode: LoginLimiterDiagnosticCode): NextResponse => {
+      const response = errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503);
+      response.headers.set("x-login-diagnostic-code", diagnosticCode);
+      response.headers.set("x-request-id", requestId);
+      return finish(response);
+    };
+    const limiterCodeFrom = (
+      error: unknown,
+      fallback: LoginLimiterDiagnosticCode
+    ): LoginLimiterDiagnosticCode =>
+      error instanceof LoginRateLimiterError ? error.diagnosticCode : fallback;
     logStage("handler_entry", "success");
     try {
       const body: unknown = await request.json();
@@ -62,11 +82,11 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
         ip = dependencies.getIp(request);
       } catch {
         logStage("client_ip_resolution", "failure", ipStartedAt);
-        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+        return limiterUnavailable(LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected);
       }
       logStage("client_ip_resolution", ip ? "success" : "failure", ipStartedAt);
       if (!ip) {
-        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+        return limiterUnavailable(LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected);
       }
       let store: LoginAttemptStore;
       let ipLimit: Awaited<ReturnType<LoginAttemptStore["consumeIpAttempt"]>>;
@@ -75,14 +95,14 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
         logStage("login_attempt_store_connection", "started");
         store = await dependencies.getStore();
         logStage("login_attempt_store_connection", "success", storeStartedAt);
-      } catch {
+      } catch (error) {
         logStage("login_attempt_store_connection", "failure", storeStartedAt);
-        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+        return limiterUnavailable(limiterCodeFrom(error, LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected));
       }
       try {
-        ipLimit = await store.consumeIpAttempt(ip);
-      } catch {
-        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+        ipLimit = await store.consumeIpAttempt(ip, requestId);
+      } catch (error) {
+        return limiterUnavailable(limiterCodeFrom(error, LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected));
       }
       if (!ipLimit.allowed) {
         const response = errorResponse(TOO_MANY_ATTEMPTS_MESSAGE, 429);
@@ -98,9 +118,9 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
       if (!result.success) {
         let accountLimit: Awaited<ReturnType<LoginAttemptStore["recordFailedAccountAttempt"]>>;
         try {
-          accountLimit = await store.recordFailedAccountAttempt(parsed.data.email);
-        } catch {
-          return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+          accountLimit = await store.recordFailedAccountAttempt(parsed.data.email, requestId);
+        } catch (error) {
+          return limiterUnavailable(limiterCodeFrom(error, LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected));
         }
         return finish(accountLimit.allowed
           ? errorResponse(INVALID_CREDENTIALS_MESSAGE, 401)
@@ -108,9 +128,9 @@ export function createLoginPost(dependencies: LoginRouteDependencies) {
       }
 
       try {
-        await store.resetAccountFailures(parsed.data.email);
-      } catch {
-        return finish(errorResponse(LIMITER_UNAVAILABLE_MESSAGE, 503));
+        await store.resetAccountFailures(parsed.data.email, requestId);
+      } catch (error) {
+        return limiterUnavailable(limiterCodeFrom(error, LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected));
       }
 
       const response = successResponse<LoginResponseData>(

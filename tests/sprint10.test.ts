@@ -3,7 +3,14 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import { POST as loginRoute } from "../app/api/auth/login/route";
 import { createLoginPost } from "../lib/loginRoute";
-import type { LoginAttemptStore, LoginRateLimitResult } from "../lib/loginRateLimit";
+import {
+  LOGIN_LIMITER_DIAGNOSTIC_CODES,
+  LoginRateLimiterError,
+  MongoLoginAttemptStore,
+  type LoginAttemptStore,
+  type LoginRateLimitResult,
+} from "../lib/loginRateLimit";
+import type { Db } from "mongodb";
 import { assertJwtSecretStrength } from "../lib/jwt";
 import { validateMongoUri } from "../lib/mongodb";
 import { getClientIp } from "../lib/rateLimit";
@@ -100,6 +107,101 @@ test("login diagnostics expose safe stage outcomes and final status only", async
   ]) assert.match(output, new RegExp(stage));
   assert.match(output, /\"status\":401/);
   assert.doesNotMatch(output, /diagnostic-secret@example\.test|diagnostic-password|198\.51\.100\.8/);
+});
+
+test("limiter 503 diagnostics identify connection, TTL, atomic, and unexpected failures safely", async () => {
+  const originalInfo = console.info;
+  const logLines: string[] = [];
+  console.info = (...values: unknown[]) => { logLines.push(values.join(" ")); };
+  const request = () => new NextRequest("http://localhost/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "private-user@example.test", password: "private-password" }),
+  });
+  const makeStore = (failAt: "ttl" | "atomic"): LoginAttemptStore => {
+    const collection = {
+      createIndex: async () => {
+        if (failAt === "ttl") throw new Error("mongodb://private:credential@host/private-db");
+        return "ttl-index";
+      },
+      findOneAndUpdate: async () => {
+        if (failAt === "atomic") throw new Error("private counter detail");
+        return { events: [new Date()], accepted: true, expiresAt: new Date() };
+      },
+      deleteOne: async () => ({ acknowledged: true, deletedCount: 0 }),
+    };
+    return new MongoLoginAttemptStore({ collection: () => collection } as unknown as Db);
+  };
+  const cases: Array<{
+    expectedCode: string;
+    getStore: () => Promise<LoginAttemptStore>;
+  }> = [
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.mongodbConnection,
+      getStore: async () => { throw new LoginRateLimiterError(LOGIN_LIMITER_DIAGNOSTIC_CODES.mongodbConnection); },
+    },
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.ttlIndex,
+      getStore: async () => makeStore("ttl"),
+    },
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.atomicCounter,
+      getStore: async () => makeStore("atomic"),
+    },
+    {
+      expectedCode: LOGIN_LIMITER_DIAGNOSTIC_CODES.unexpected,
+      getStore: async () => ({
+        consumeIpAttempt: async () => { throw new Error("secret raw database failure"); },
+        recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() }),
+        resetAccountFailures: async () => undefined,
+      }),
+    },
+  ];
+
+  try {
+    for (const failureCase of cases) {
+      const handler = createLoginPost({
+        getIp: () => "198.51.100.24",
+        getStore: failureCase.getStore,
+        authenticate: async () => ({ success: false, message: "Invalid email or password." }),
+      });
+      const response = await handler(request());
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("x-login-diagnostic-code"), failureCase.expectedCode);
+      const requestId = response.headers.get("x-request-id");
+      assert.match(requestId ?? "", /^[0-9a-f-]{36}$/i);
+      const responseText = await response.text();
+      assert.match(responseText, /Login is temporarily unavailable\. Please try again later\./);
+      assert.doesNotMatch(responseText, /private-user|private-password|198\.51\.100\.24|credential|private-db|counter detail|raw database failure/i);
+      assert.ok(logLines.some((line) => line.includes(requestId ?? "missing-request-id")));
+    }
+  } finally {
+    console.info = originalInfo;
+  }
+});
+
+test("diagnostic 503 support leaves login rate limiting enforced", async () => {
+  let authenticationCalls = 0;
+  const handler = createLoginPost({
+    getIp: () => "198.51.100.25",
+    getStore: async () => ({
+      consumeIpAttempt: async () => ({ allowed: false, count: 20, resetAt: Date.now() + 60_000 }),
+      recordFailedAccountAttempt: async () => ({ allowed: true, count: 1, resetAt: Date.now() }),
+      resetAccountFailures: async () => undefined,
+    }),
+    authenticate: async () => {
+      authenticationCalls += 1;
+      return { success: false, message: "Invalid email or password." };
+    },
+  });
+  const response = await handler(new NextRequest("http://localhost/api/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: "private-user@example.test", password: "private-password" }),
+  }));
+  assert.equal(response.status, 429);
+  assert.equal(authenticationCalls, 0);
+  assert.equal(response.headers.has("x-login-diagnostic-code"), false);
 });
 
 test("Sprint 10 origin policy accepts only the configured request origin", () => {
