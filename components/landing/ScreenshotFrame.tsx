@@ -1,7 +1,9 @@
 import Image from "next/image";
-import type { LandingScreenshot } from "@/lib/landingConfig";
+import { isScreenshotSlotVisible, type LandingScreenshot } from "@/lib/landingConfig";
 
-export function ScreenshotFrame({ screenshot, label, exists }: { screenshot: LandingScreenshot; label: string; exists: boolean }) {
+export function ScreenshotFrame({ screenshot, label, exists, isProduction = process.env.NODE_ENV === "production" }: { screenshot: LandingScreenshot; label: string; exists: boolean; isProduction?: boolean }) {
+  if (!isScreenshotSlotVisible(exists, isProduction)) return null;
+
   return (
     <figure className="landing-shot">
       <div className="landing-shot-frame" style={{ aspectRatio: `${screenshot.width} / ${screenshot.height}` }}>

@@ -84,7 +84,21 @@ export const LANDING_ROLES: Record<UserRole, { label: string; screenshotId: stri
   },
 };
 
-export const DEMO_URL = "https://prms-demo.netlify.app";
+export const DEMO_ENTRY_URL = process.env.NEXT_PUBLIC_DEMO_URL ?? "/login";
+export function getDemoLinkAttributes(url = DEMO_ENTRY_URL): {
+  href: string;
+  target?: "_blank";
+  rel?: "noopener noreferrer";
+} {
+  return url.startsWith("http")
+    ? { href: url, target: "_blank", rel: "noopener noreferrer" }
+    : { href: url };
+}
+
+export function isScreenshotSlotVisible(exists: boolean, isProduction: boolean): boolean {
+  return exists || !isProduction;
+}
+
 export const PHOTOGRAPHER_CREDIT = "<photographer name>";
 export const WHATSAPP_URL = process.env.NEXT_PUBLIC_WHATSAPP_URL || undefined;
 

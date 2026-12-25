@@ -391,6 +391,16 @@
 
 .landing .form-success { padding: 20px; border-left: 4px solid #66836b; background: #eef3ec; font-weight: 700; }
 
+.landing .watch-row-no-image { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0; }
+.landing .watch-row-no-image > :first-child { width: min(100%, 760px); }
+.landing .day-layout-text-only { display: block; }
+.landing .day-layout-text-only .day-timeline { max-width: 880px; margin-inline: auto; }
+.landing .role-panel-text-only { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.landing .role-panel-text-only .role-copy { width: min(100%, 760px); margin-inline: auto; }
+.landing .closing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.landing .closing-sign-in { min-height: 48px; display: inline-flex; align-items: center; }
+.landing .footer-sign-in { min-height: 44px; display: inline-flex; align-items: center; }
+
 @media (max-width: 700px) {
   .landing .landing-header { padding-inline: 18px; }
   .landing .menu-toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid #e9ded7; border-radius: 12px; background: #fffaf6; color: #9f2d27; font-size: 1.25rem; }

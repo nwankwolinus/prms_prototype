@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { UserRole } from "@/types";
-import { LANDING_ROLES } from "@/lib/landingConfig";
+import { isScreenshotSlotVisible, LANDING_ROLES } from "@/lib/landingConfig";
 import { LANDING_SCREENSHOTS } from "@/lib/landingConfig";
 import { ScreenshotFrame } from "@/components/landing/ScreenshotFrame";
 
@@ -14,9 +14,11 @@ const roleOrder = [
   UserRole.LABORATORY_TECHNICIAN,
 ] as const;
 
-export function RoleSwitcher({ screenshotAvailability }: { screenshotAvailability: Record<string, boolean> }) {
+export function RoleSwitcher({ screenshotAvailability, isProduction = process.env.NODE_ENV === "production" }: { screenshotAvailability: Record<string, boolean>; isProduction?: boolean }) {
   const [activeRole, setActiveRole] = useState<UserRole>(UserRole.ADMIN);
   const selected = LANDING_ROLES[activeRole];
+  const screenshotExists = screenshotAvailability[selected.screenshotId] ?? false;
+  const showScreenshotSlot = isScreenshotSlotVisible(screenshotExists, isProduction);
 
   function moveFocus(current: UserRole, key: string) {
     const index = roleOrder.indexOf(current);
@@ -59,10 +61,10 @@ export function RoleSwitcher({ screenshotAvailability }: { screenshotAvailabilit
         id="landing-role-panel"
         role="tabpanel"
         aria-labelledby={`landing-role-${activeRole}`}
-        className="role-panel"
+        className={`role-panel${showScreenshotSlot ? "" : " role-panel-text-only"}`}
         tabIndex={0}
       >
-        <ScreenshotFrame screenshot={LANDING_SCREENSHOTS.find((item) => item.id === selected.screenshotId)!} exists={screenshotAvailability[selected.screenshotId] ?? false} label={`${selected.label} workspace`} />
+        {showScreenshotSlot && <ScreenshotFrame screenshot={LANDING_SCREENSHOTS.find((item) => item.id === selected.screenshotId)!} exists={screenshotExists} isProduction={isProduction} label={`${selected.label} workspace`} />}
         <div className="role-copy">
           <h3>{selected.label}</h3>
           <h4>Can</h4>
