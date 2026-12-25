@@ -35,6 +35,12 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   const token = extractTokenFromCookie(request.headers.get("cookie"));
+  if (pathname === "/") {
+    if (token && (await verifyToken(token)).valid) {
+      return redirectTo(DEFAULT_REDIRECT, request);
+    }
+    return NextResponse.next();
+  }
   if (isApiRequest(pathname)) {
     if (!isProtectedRoute(pathname)) return NextResponse.next();
     if (!token || !(await verifyToken(token)).valid) return redirectTo(LOGIN_ROUTE, request);
