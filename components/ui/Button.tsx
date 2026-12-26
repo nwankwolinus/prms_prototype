@@ -21,29 +21,29 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
   primary:
-    "bg-blue-700 text-white shadow-xs hover:bg-blue-800 active:bg-blue-900 focus-visible:ring-blue-600",
+    "bg-action text-white hover:bg-action-hover active:bg-action-active",
   secondary:
-    "bg-slate-100 text-slate-800 hover:bg-slate-200 active:bg-slate-300 focus-visible:ring-slate-500 border border-slate-200",
+    "border border-border-control bg-surface-raised text-text-primary hover:bg-surface-subtle active:bg-peach",
   outline:
-    "bg-white text-slate-700 border border-slate-300 shadow-xs hover:bg-slate-50 hover:text-slate-900 active:bg-slate-100 focus-visible:ring-blue-600",
+    "border border-border-control bg-surface-raised text-text-primary hover:bg-surface-subtle active:bg-peach",
   ghost:
-    "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 active:bg-slate-200 focus-visible:ring-slate-500",
+    "bg-transparent text-text-secondary hover:bg-surface-subtle hover:text-text-primary active:bg-peach",
   danger:
-    "bg-red-600 text-white shadow-xs hover:bg-red-700 active:bg-red-800 focus-visible:ring-red-600",
+    "border border-status-danger-fg bg-surface-raised text-status-danger-fg hover:bg-status-danger-bg active:bg-peach",
 };
 
 const SIZE_STYLES: Record<ButtonSize, string> = {
-  sm: "h-9 px-3 text-xs gap-1.5 rounded-md",
-  md: "h-10 px-4 text-sm gap-2 rounded-lg",
-  lg: "h-11 px-5 text-sm gap-2 rounded-lg",
+  sm: "min-h-11 px-3 py-2 text-body-sm gap-1.5 rounded-control",
+  md: "min-h-11 px-4 py-2 text-body gap-2 rounded-control",
+  lg: "min-h-11 px-5 py-2 text-body gap-2 rounded-control",
 };
 
 const BASE_STYLES = [
-  "inline-flex items-center justify-center font-medium",
-  "whitespace-nowrap select-none cursor-pointer",
-  "transition-all duration-150 active:scale-[0.99]",
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
-  "disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100",
+  "inline-flex min-w-0 items-center justify-center font-medium leading-5 text-center",
+  "whitespace-normal select-none cursor-pointer [overflow-wrap:anywhere]",
+  "transition-colors duration-150 active:scale-[0.99]",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-focus-ring",
+  "disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-surface-subtle disabled:text-text-muted disabled:active:scale-100",
 ].join(" ");
 
 export default function Button({

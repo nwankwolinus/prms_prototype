@@ -24,6 +24,7 @@ export default function Dropdown({
 }: DropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -40,6 +41,15 @@ export default function Dropdown({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setIsOpen(false);
+        triggerRef.current?.focus();
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        const items = containerRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+        if (!items?.length) return;
+        event.preventDefault();
+        const current = Array.from(items).indexOf(document.activeElement as HTMLElement);
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        items[(current + direction + items.length) % items.length].focus();
       }
     }
 
@@ -56,6 +66,7 @@ export default function Dropdown({
   return (
     <div ref={containerRef} className="relative inline-block text-left">
       <div
+        ref={triggerRef}
         onClick={() => setIsOpen((prev) => !prev)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -68,7 +79,7 @@ export default function Dropdown({
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-label={menuLabel}
-        className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+        className="rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2"
       >
         {trigger(isOpen)}
       </div>
@@ -76,7 +87,7 @@ export default function Dropdown({
       {isOpen && (
         <div
           role="menu"
-          className={`animate-dropdown-in absolute z-40 mt-2 w-60 origin-top-right rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg ring-1 ring-black/5 ${alignClass}`}
+          className={`animate-dropdown-in absolute z-40 mt-2 w-60 origin-top-right rounded-container border border-border-subtle bg-surface-raised py-1.5 shadow-popover ${alignClass}`}
         >
           {children(() => setIsOpen(false))}
         </div>

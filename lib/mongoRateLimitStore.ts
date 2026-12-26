@@ -4,7 +4,10 @@ import type { RateLimitResult } from "@/lib/rateLimit";
 
 export type RateLimitDatabase = NonNullable<Connection["db"]>;
 
-const STATE_COLLECTION = "prms_rate_limit_state";
+export const API_RATE_LIMIT_COLLECTION = "prms_api_rate_limit_state";
+export const API_RATE_LIMIT_TTL_INDEX = "prms_api_rate_limit_state_expires_at";
+export const DEMO_RATE_LIMIT_COLLECTION = "prms_rate_limit_state";
+
 const WRITER_COORDINATION_COLLECTION = "prms_demo_write_coordination";
 const WRITER_PERMIT_COLLECTION = "prms_demo_writer_permits";
 const RESET_LOCK_ID = "demo-write-gate";
@@ -14,7 +17,7 @@ const MAX_WINDOW_MILLISECONDS = 31 * 24 * 60 * 60 * 1000;
 const MAX_LOCK_TTL_SECONDS = 24 * 60 * 60;
 const MAX_WRITER_TTL_SECONDS = 15 * 60;
 const RESET_LOCK_RETRY_MILLISECONDS = 75_000;
-const indexPromises = new WeakMap<object, Promise<void>>();
+const indexPromises = new WeakMap<object, Map<string, Promise<void>>>();
 
 interface RateLimitStateDocument extends Document {
   _id: string;
@@ -66,8 +69,23 @@ export class RateLimitConfigurationError extends Error {
 export class RateLimitStorageUnavailableError extends Error {
   readonly causeName: string;
 
-  constructor(cause?: unknown) {
-    super("MongoDB rate-limit storage is unavailable.", { cause });
+  constructor(causeOrOptions?: unknown) {
+    const hasOptionsCause = Boolean(
+      causeOrOptions &&
+        typeof causeOrOptions === "object" &&
+        Object.prototype.hasOwnProperty.call(causeOrOptions, "cause")
+    );
+    const cause = hasOptionsCause
+      ? (causeOrOptions as ErrorOptions).cause
+      : causeOrOptions;
+    super(
+      "MongoDB rate-limit storage is unavailable.",
+      hasOptionsCause
+        ? causeOrOptions as ErrorOptions
+        : causeOrOptions === undefined
+          ? undefined
+          : { cause: causeOrOptions }
+    );
     this.name = "RateLimitStorageUnavailableError";
     this.causeName = cause instanceof Error ? cause.name : "NotProvided";
   }
@@ -144,27 +162,38 @@ function validateWriterPermitArguments(token: string, ttlSeconds: number): void 
 }
 
 export class MongoRateLimitStore {
-  constructor(private readonly database: RateLimitDatabase) {}
+  constructor(
+    private readonly database: RateLimitDatabase,
+    private readonly rateLimitCollection = DEMO_RATE_LIMIT_COLLECTION
+  ) {}
 
   private async collection() {
     const collection = this.database.collection<RateLimitStateDocument>(
-      STATE_COLLECTION
+      this.rateLimitCollection
     );
-    let indexPromise = indexPromises.get(this.database);
+    let collectionIndexes = indexPromises.get(this.database);
+    if (!collectionIndexes) {
+      collectionIndexes = new Map();
+      indexPromises.set(this.database, collectionIndexes);
+    }
+    let indexPromise = collectionIndexes.get(this.rateLimitCollection);
     if (!indexPromise) {
+      const indexName = this.rateLimitCollection === API_RATE_LIMIT_COLLECTION
+        ? API_RATE_LIMIT_TTL_INDEX
+        : TTL_INDEX_NAME;
       indexPromise = collection
         .createIndex(
           { expiresAt: 1 },
-          { expireAfterSeconds: 0, name: TTL_INDEX_NAME }
+          { expireAfterSeconds: 0, name: indexName }
         )
         .then(() => undefined);
-      indexPromises.set(this.database, indexPromise);
+      collectionIndexes.set(this.rateLimitCollection, indexPromise);
     }
 
     try {
       await indexPromise;
     } catch (error) {
-      indexPromises.delete(this.database);
+      collectionIndexes.delete(this.rateLimitCollection);
       throw new RateLimitStorageUnavailableError(error);
     }
     return collection;
@@ -235,7 +264,7 @@ export class MongoRateLimitStore {
                 $cond: [
                   canAcceptRequest,
                   "$$NOW",
-                  { $max: activeEvents },
+                  { $min: activeEvents },
                 ],
               },
               windowMilliseconds,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withPublicApiRateLimit } from "@/lib/apiRateLimit";
+import { withDemoWriterPermit } from "@/lib/demoWriterPermit";
 import { loginAsDemoRole } from "@/services/demoAuthService";
 import { isDemoMode } from "@/lib/demoMode";
 import { AUTH_COOKIE_OPTIONS } from "@/lib/authCookie";
@@ -41,4 +42,4 @@ async function post(request: NextRequest): Promise<NextResponse> {
   }
 }
 
-export const POST = withPublicApiRateLimit(post, "demoLogin");
+export const POST = withPublicApiRateLimit(withDemoWriterPermit(post), "demoLogin");

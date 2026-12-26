@@ -44,11 +44,11 @@ export default function DemoRoleLogin() {
   }
 
   return (
-    <section aria-label="Try the demo by role" className="mt-6 border-t border-slate-200 pt-5">
-      <h3 className="text-sm font-semibold text-slate-900">Explore a role</h3>
-      <p className="mt-1 text-xs text-slate-600">No password is needed for demo access.</p>
+    <section aria-label="Try the demo by role" className="mt-6 border-t border-border-subtle pt-5">
+      <h3 className="text-body-sm font-semibold text-text-primary">Explore a role</h3>
+      <p className="mt-1 text-caption text-text-secondary">No password is needed for demo access.</p>
       {error && <div className="mt-3"><Alert variant="error">{error}</Alert></div>}
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <div className="mt-3 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2">
         {DEMO_ROLES.map(({ role, label }, index) => (
           <Button
             key={role}

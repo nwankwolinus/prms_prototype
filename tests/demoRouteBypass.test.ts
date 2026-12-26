@@ -112,16 +112,15 @@ test("real demo route handlers refuse staff, accounts, charges, and deletes with
       return writerPermitCollection;
     },
   };
-  global.mongooseCache = {
-    conn: {
-      connection: {
-        name: "prms_demo",
-        db: database,
-        startSession: database.client.startSession,
-      },
-    } as unknown as Mongoose,
-    promise: null,
-  };
+  const testCache = (global.mongooseCache ??= { conn: null, promise: null });
+  testCache.conn = {
+    connection: {
+      name: "prms_demo",
+      db: database,
+      startSession: database.client.startSession,
+    },
+  } as unknown as Mongoose;
+  testCache.promise = null;
 
   mongoose.connect = (async () => {
     throw new Error("Test must not open a database connection.");

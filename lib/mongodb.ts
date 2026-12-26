@@ -113,6 +113,7 @@ export async function connectToDatabase(): Promise<Mongoose> {
   if (!cache.promise) {
     cache.promise = mongoose.connect(mongoUri, {
       bufferCommands: false, // Fail fast — do not queue operations if disconnected.
+      serverSelectionTimeoutMS: 8_000,
     });
   }
 

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --env-file=.env.local --test --test-concurrency=1 tests/sprint5.test.ts tests/sprint6.test.ts tests/sprint7.test.ts tests/sprint8.test.ts tests/sprint9.test.ts tests/sprint10.test.ts tests/apiRateLimit.test.ts tests/mongoRateLimit.test.ts tests/mongoRateLimit.integration.test.ts tests/demoMode.test.ts tests/demoRouteBypass.test.ts tests/demoWriterPermit.test.ts tests/demoWriterRenewal.test.ts tests/demoReset.integration.test.ts",
+    "test": "tsx --env-file=.env.local --test --test-concurrency=1 tests/apiRateLimit.test.ts tests/apiRouteCoverage.test.ts tests/demoMode.test.ts tests/demoReset.integration.test.ts tests/demoRouteBypass.test.ts tests/demoWriterPermit.test.ts tests/demoWriterRenewal.test.ts tests/landing.test.ts tests/mongoRateLimit.integration.test.ts tests/mongoRateLimit.test.ts tests/sprint10.test.ts tests/sprint5.test.ts tests/sprint6.integration.test.ts tests/sprint6.test.ts tests/sprint7.integration.test.ts tests/sprint7.test.ts tests/sprint8.integration.test.ts tests/sprint8.test.ts tests/sprint9.integration.test.ts tests/sprint9.test.ts",
     "test:demo": "tsx --env-file=.env.local --test --test-concurrency=1 tests/apiRateLimit.test.ts tests/mongoRateLimit.test.ts tests/mongoRateLimit.integration.test.ts tests/demoMode.test.ts tests/demoRouteBypass.test.ts tests/demoWriterPermit.test.ts tests/demoWriterRenewal.test.ts tests/demoReset.integration.test.ts",
     "test:sprint10": "tsx --env-file=.env.local --test tests/sprint10.test.ts tests/apiRateLimit.test.ts tests/mongoRateLimit.test.ts",
     "test:rate-limit:integration": "tsx --env-file=.env.local --test tests/mongoRateLimit.integration.test.ts",
@@ -22,7 +22,8 @@
     "migrate:clinical-encounter-revisions": "tsx scripts/migrateClinicalEncounterRevision.ts",
     "demo:reset": "tsx --env-file=.env.local scripts/resetDemoDatabase.ts",
     "test:landing": "tsx --env-file=.env.local --test tests/landing.test.ts",
-    "check:landing-assets": "tsx scripts/checkLandingAssets.ts"
+    "check:landing-assets": "tsx scripts/checkLandingAssets.ts",
+    "check:contrast": "tsx scripts/checkContrast.ts"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -35,9 +36,7 @@
     "next": "16.2.9",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "zod": "^4.4.3",
-    "@upstash/ratelimit": "^2.2.4",
-    "@upstash/redis": "^1.41.1"
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@babel/core": "^8.0.1",

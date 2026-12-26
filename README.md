@@ -498,14 +498,23 @@ configured seed URI, owner-approved exact host allowlist, and matching
 arguments. The example environment file contains placeholders only.
 
 Copy `.env.example` to `.env.local` for local development. API rate limits use
-the configured MongoDB database's `prms_rate_limit_state` collection. Demo
+the configured MongoDB database's `prms_api_rate_limit_state` collection.
+Login attempts use `prms_login_rate_limit_state`; demo policies use
+`prms_rate_limit_state`. Demo
 reset ownership uses `prms_demo_write_coordination`; renewable writer leases
 use `prms_demo_writer_permits` in that same database. Demo mutations run in
 gate-fenced MongoDB transactions, so the demo database must support
 transactions; the shared gate serializes demo mutation transactions. Configure
 a random JWT secret of at least 32 bytes and
 `APP_ORIGIN` to the canonical application origin before production use. No
-separate rate-limiting service credentials are required.
+separate rate-limiting service credentials are required. MongoDB 4.2 or later
+is required for the atomic update pipeline. Netlify deployments must provide
+`MONGODB_URI`, `JWT_SECRET`, and `APP_ORIGIN` in the site's environment
+configuration. See [API rate limiting](./docs/api-rate-limiting.md) for
+permissions and deployment preview checks.
+
+The landing page reads `NEXT_PUBLIC_DEMO_URL` at build time. Leave it unset
+on the demo site to use `/login`.
 
 Run Sprint 10 unit checks with `npm run test:sprint10`; `npm test` includes
 them with the Sprint 5–9 suites. Live database suites must use the explicit,

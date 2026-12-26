@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
 import {
   PatientRegistrationSchema,
   PatientUpdateSchema,
@@ -18,11 +17,23 @@ import { UserRole, JwtPayload } from "../types";
 import { mapToDetailResponse } from "../services/patientSearchService";
 import { deletePatient, updatePatient } from "../services/patientService";
 import { NextRequest } from "next/server";
+import { setApiRateLimitTestOverrides } from "../lib/apiRateLimit";
 import { SignJWT } from "jose";
 import { verifyToken, signToken } from "../lib/jwt";
 import { GET as getPatient, PUT as putPatient, DELETE as deletePatientRoute } from "../app/api/patients/[patientId]/route";
 import { POST as registerPatientRoute } from "../app/api/patients/route";
 import { POST as loginRoute } from "../app/api/auth/login/route";
+
+setApiRateLimitTestOverrides({
+  getClientIp: () => "198.51.100.10",
+  getVerifiedUserId: async () => null,
+  rateLimit: async (policy) => ({
+    success: true,
+    limit: policy === "authenticatedApi" ? 120 : 300,
+    remaining: 299,
+    reset: Date.now() + 60_000,
+  }),
+});
 
 test.before(() => {
   setApiRateLimitTestOverrides({

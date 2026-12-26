@@ -1,21 +1,26 @@
+import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { isDemoMode } from "@/lib/demoMode";
+import { connectToDatabase } from "@/lib/mongodb";
 import {
   extractTokenFromCookie,
   type TokenVerificationResult,
   verifyToken,
 } from "@/lib/jwt";
 import {
+  API_RATE_LIMIT_COLLECTION,
+  MongoRateLimitStore,
   RateLimitConfigurationError,
   type RateLimitDiagnosticCode,
   RateLimitStorageUnavailableError,
 } from "@/lib/mongoRateLimitStore";
 import {
   checkRateLimit,
-  getClientIp,
   getRateLimitHeaders,
+  getTrustedClientIp,
   isDemoResetLocked,
   isNetlifyRuntime,
+  RATE_LIMIT_POLICIES,
   type RateLimitCheck,
   type RateLimitPolicy,
   type RateLimitResult,
@@ -39,7 +44,66 @@ export interface ApiGuardDependencies {
   demoResetLocked: () => Promise<boolean>;
 }
 
-let testOverrides: Partial<ApiGuardDependencies> | null = null;
+export interface ApiRateLimitDependencies {
+  rateLimit: RateLimitCheck;
+  getClientIp: (request: NextRequest) => string | null;
+  getVerifiedUserId: (request: NextRequest) => Promise<string | null>;
+}
+
+type ApiRateLimitOverrides = Partial<ApiGuardDependencies> & Partial<ApiRateLimitDependencies>;
+
+let testOverrides: ApiRateLimitOverrides | null = null;
+const API_RATE_LIMIT_WINDOWS_MS: Record<RateLimitPolicy, number> = {
+  login: 15 * 60_000,
+  demoLogin: 15 * 60_000,
+  authenticatedApi: 60_000,
+  generalApi: 60_000,
+  demoMutation: 60_000,
+};
+let apiStorePromise: Promise<MongoRateLimitStore> | null = null;
+
+export function createMongoRateLimitCheck(store: MongoRateLimitStore): RateLimitCheck {
+  return (policy, identifier) => {
+    const key = `${policy}:${createHash("sha256").update(`${policy}\0${identifier}`).digest("hex")}`;
+    return store.consume(
+      key,
+      RATE_LIMIT_POLICIES[policy].limit,
+      API_RATE_LIMIT_WINDOWS_MS[policy]
+    );
+  };
+}
+
+async function getConnectedApiStore(): Promise<MongoRateLimitStore> {
+  if (!apiStorePromise) {
+    apiStorePromise = connectToDatabase().then((mongoose) => {
+      if (!mongoose.connection.db) throw new RateLimitStorageUnavailableError();
+      return new MongoRateLimitStore(mongoose.connection.db, API_RATE_LIMIT_COLLECTION);
+    }).catch((error: unknown) => {
+      apiStorePromise = null;
+      throw error;
+    });
+  }
+  return apiStorePromise;
+}
+
+async function defaultApiRateLimit(
+  policy: RateLimitPolicy,
+  identifier: string
+): Promise<RateLimitResult> {
+  const store = await getConnectedApiStore();
+  return createMongoRateLimitCheck(store)(policy, identifier);
+}
+
+const defaultApiRateLimitDependencies: ApiRateLimitDependencies = {
+  rateLimit: defaultApiRateLimit,
+  getClientIp: getTrustedClientIp,
+  getVerifiedUserId: async (request) => {
+    const token = extractTokenFromCookie(request.headers.get("cookie"));
+    if (!token) return null;
+    const verification = await verifyToken(token);
+    return verification.valid ? verification.payload.userId : null;
+  },
+};
 
 function isDemoStateChangingRequest(request: NextRequest): boolean {
   return isDemoMode() && STATE_CHANGING_METHODS.has(request.method);
@@ -119,12 +183,53 @@ function handleRateLimitError(
  * Throws and has no effect if NODE_ENV is "production".
  */
 export function setApiRateLimitTestOverrides(
-  overrides: Partial<ApiGuardDependencies> | null
+  overrides: ApiRateLimitOverrides | null
 ): void {
   if (process.env.NODE_ENV === "production") {
     throw new Error("API rate-limit test overrides are forbidden in production.");
   }
   testOverrides = overrides;
+}
+
+function mainUnavailableResponse(logStoreUnavailable = true): NextResponse {
+  if (logStoreUnavailable) console.error("[api-rate-limit] MongoDB store unavailable");
+  return NextResponse.json(
+    { success: false, message: "Rate-limit enforcement is unavailable.", data: null },
+    { status: 503 }
+  );
+}
+
+/** Enforces the shared API IP and verified-user limits used by main's guard. */
+export async function enforceApiRateLimit(
+  request: NextRequest,
+  overrides: Partial<ApiRateLimitDependencies> = {}
+): Promise<NextResponse | null> {
+  const dependencies: ApiRateLimitDependencies = {
+    ...defaultApiRateLimitDependencies,
+    ...testOverrides,
+    ...overrides,
+  };
+  const ip = dependencies.getClientIp(request);
+  if (!ip) return mainUnavailableResponse(false);
+
+  let userId: string | null;
+  try {
+    userId = await dependencies.getVerifiedUserId(request);
+  } catch {
+    return mainUnavailableResponse();
+  }
+
+  try {
+    const general = await dependencies.rateLimit("generalApi", ip);
+    const authenticated = userId
+      ? await dependencies.rateLimit("authenticatedApi", userId)
+      : null;
+    if (!general.success) return rateLimitedResponse(general);
+    if (authenticated && !authenticated.success) return rateLimitedResponse(authenticated);
+    return null;
+  } catch {
+    return mainUnavailableResponse();
+  }
 }
 
 /**
@@ -137,11 +242,7 @@ export function createApiGuard(
 ): (request: NextRequest, category: ApiRateLimitCategory) => Promise<NextResponse | null> {
   const dependencies: ApiGuardDependencies = {
     rateLimit: checkRateLimit,
-    getClientIp: (request) =>
-      getClientIp(request, {
-        production: process.env.NODE_ENV === "production",
-        netlify: isNetlifyRuntime(),
-      }),
+    getClientIp: getTrustedClientIp,
     extractTokenFromCookie,
     verifyToken,
     demoResetLocked: () => isDemoResetLocked(),
@@ -237,10 +338,12 @@ function resolveApiGuard() {
 /** Wraps a Next.js Route Handler with shared server-side rate-limit enforcement. */
 export function withApiRateLimit<Arguments extends unknown[] = []>(
   handler: ApiRouteHandler<Arguments>,
-  category: ApiRateLimitCategory
+  category?: ApiRateLimitCategory
 ): ApiRouteHandler<Arguments> {
   return async (request: NextRequest, ...arguments_: Arguments) => {
-    const blocked = await resolveApiGuard()(request, category);
+    const blocked = category === undefined
+      ? await enforceApiRateLimit(request)
+      : await resolveApiGuard()(request, category);
     if (blocked) return blocked;
     return handler(request, ...arguments_);
   };

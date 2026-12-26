@@ -65,6 +65,17 @@ import { POST as postPrescriptionRoute } from "../app/api/clinical-encounters/[e
 import { PATCH as patchPrescriptionRoute } from "../app/api/clinical-encounters/[encounterId]/prescriptions/[prescriptionId]/route";
 import { GET as getClinicalHistoryRoute } from "../app/api/patients/[patientId]/clinical-history/route";
 
+setApiRateLimitTestOverrides({
+  getClientIp: () => "198.51.100.11",
+  getVerifiedUserId: async () => null,
+  rateLimit: async (policy) => ({
+    success: true,
+    limit: policy === "authenticatedApi" ? 120 : 300,
+    remaining: 299,
+    reset: Date.now() + 60_000,
+  }),
+});
+
 test.before(() => {
   setApiRateLimitTestOverrides({
     demoResetLocked: async () => false,

@@ -13,7 +13,7 @@
  *   - Token invalidation on the server side
  *     JWT tokens are stateless — the server holds no session record.
  *     Clearing the cookie is sufficient for this prototype.
- *     A production system could maintain a token denylist in persistent storage.
+ *     A production system would maintain a token denylist in Redis.
  *
  * DESIGN NOTES:
  *   - No service layer call is needed here. Logout is a
@@ -34,10 +34,9 @@
  *     No decision points — single execution path.
  */
 
-import { NextResponse }    from "next/server";
-import { withPublicApiRateLimit } from "@/lib/apiRateLimit";
+import { NextRequest, NextResponse } from "next/server";
 import { successResponse } from "@/utils/apiResponse";
-import { AUTH_COOKIE_NAME } from "@/utils/constants";
+import { clearAuthCookie } from "@/lib/authCookie";
 
 // ─── POST Handler ─────────────────────────────────────────────────────────────
 
@@ -49,20 +48,9 @@ import { AUTH_COOKIE_NAME } from "@/utils/constants";
  *
  * CC = 1
  */
-async function post(): Promise<NextResponse> {
-  const response = successResponse("Logged out successfully.", null, 200);
-
-  // Overwrite the auth cookie with an identical name but maxAge of 0.
-  // The browser immediately expires and discards it.
-  response.cookies.set(AUTH_COOKIE_NAME, "", {
-    httpOnly: true,
-    secure:   process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge:   0,      // Immediate expiry — browser deletes the cookie
-    path:     "/",
-  });
-
-  return response;
+async function POSTHandler(request: NextRequest): Promise<NextResponse> {
+  void request;
+  return clearAuthCookie(successResponse("Logged out successfully.", null, 200));
 }
 
-export const POST = withPublicApiRateLimit(post, "public");
+export const POST = POSTHandler;

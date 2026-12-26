@@ -3,6 +3,7 @@ import {
   MongoRateLimitStore,
   RateLimitConfigurationError,
   RateLimitStorageUnavailableError,
+  DEMO_RATE_LIMIT_COLLECTION,
   type RateLimitDatabase,
   type RateLimitDiagnosticCode,
 } from "@/lib/mongoRateLimitStore";
@@ -74,31 +75,29 @@ export interface ClientIpOptions {
 }
 
 export function validIp(value: unknown): string | null {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.includes("%")
-  ) {
+  if (typeof value !== "string" || value.length === 0 || value.trim() !== value) {
     return null;
   }
+  if (value.includes(",") || value.includes("%") || isIP(value) === 0) return null;
+  return value;
+}
 
-  return isIP(value) !== 0 ? value : null;
+type NetlifyRuntimeSignal = "PRMS_NETLIFY_RUNTIME" | "NETLIFY" | "SITE_ID/SITE_NAME/URL";
+
+function getNetlifyRuntimeSignal(
+  environment: Record<string, string | undefined>
+): NetlifyRuntimeSignal | null {
+  if (environment.PRMS_NETLIFY_RUNTIME === "true") return "PRMS_NETLIFY_RUNTIME";
+  if (environment.NETLIFY === "true") return "NETLIFY";
+  return Boolean(
+    environment.SITE_ID?.trim() && environment.SITE_NAME?.trim() && environment.URL?.trim()
+  ) ? "SITE_ID/SITE_NAME/URL" : null;
 }
 
 export function isNetlifyRuntime(
   environment: Record<string, string | undefined> = process.env
 ): boolean {
-  if (
-    environment.PRMS_NETLIFY_RUNTIME === "true" ||
-    environment.NETLIFY === "true"
-  ) {
-    return true;
-  }
-  return Boolean(
-    environment.SITE_ID?.trim() &&
-      environment.SITE_NAME?.trim() &&
-      environment.URL?.trim()
-  );
+  return getNetlifyRuntimeSignal(environment) !== null;
 }
 
 export function getClientIp(
@@ -110,8 +109,37 @@ export function getClientIp(
   }
   if (options.production) return null;
 
-  const forwardedIp = request.headers.get("x-forwarded-for")?.split(",", 1)[0]?.trim();
-  return validIp(forwardedIp ?? null) ?? "127.0.0.1";
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded !== null) return validIp(forwarded);
+  return "127.0.0.1";
+}
+
+/** Reads the platform-trusted address and logs only safe runtime metadata when it is missing. */
+export function getTrustedClientIp(request: Pick<Request, "headers">): string | null {
+  const production = process.env.NODE_ENV === "production";
+  const netlifyDetected = isNetlifyRuntime();
+  const netlifySignal = getNetlifyRuntimeSignal(process.env);
+  const ip = getClientIp(request, { production, netlify: netlifyDetected });
+  if (ip) return ip;
+
+  const expectedHeader = netlifyDetected
+    ? "x-nf-client-connection-ip"
+    : production
+      ? "none (x-forwarded-for is untrusted outside Netlify production)"
+      : "x-forwarded-for (development only)";
+  console.error("[rate-limit] trusted client IP unavailable", {
+    expectedHeader,
+    netlifyDetected,
+    netlifySignal,
+    signalPresence: {
+      PRMS_NETLIFY_RUNTIME: process.env.PRMS_NETLIFY_RUNTIME === "true",
+      NETLIFY: process.env.NETLIFY === "true",
+      SITE_ID: Boolean(process.env.SITE_ID?.trim()),
+      SITE_NAME: Boolean(process.env.SITE_NAME?.trim()),
+      URL: Boolean(process.env.URL?.trim()),
+    },
+  });
+  return null;
 }
 
 const RATE_LIMIT_WINDOW_MILLISECONDS: Record<RateLimitPolicy, number> = {
@@ -161,7 +189,7 @@ export async function createConnectedRateLimitStore(
       new Error("Connected MongoDB database handle is unavailable.")
     );
   }
-  return new MongoRateLimitStore(connection.connection.db);
+  return new MongoRateLimitStore(connection.connection.db, DEMO_RATE_LIMIT_COLLECTION);
 }
 
 async function getConnectedStore(): Promise<MongoRateLimitStore> {
@@ -188,7 +216,7 @@ export async function checkRateLimit(
 async function getResetLockStore(
   database?: RateLimitDatabase
 ): Promise<MongoRateLimitStore> {
-  if (database) return new MongoRateLimitStore(database);
+  if (database) return new MongoRateLimitStore(database, DEMO_RATE_LIMIT_COLLECTION);
   return getConnectedStore();
 }
 

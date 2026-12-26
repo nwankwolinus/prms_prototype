@@ -18,21 +18,21 @@ interface BadgeProps {
 }
 
 const BADGE_STYLES: Record<BadgeVariant, string> = {
-  primary: "bg-blue-50 text-blue-700 border-blue-200",
-  teal: "bg-teal-50 text-teal-700 border-teal-200",
-  success: "bg-green-50 text-green-700 border-green-200",
-  warning: "bg-amber-50 text-amber-800 border-amber-200",
-  danger: "bg-red-50 text-red-700 border-red-200",
-  neutral: "bg-slate-100 text-slate-700 border-slate-200",
+  primary: "bg-surface-subtle text-brand border-border-control",
+  teal: "bg-status-success-bg text-status-success-fg border-status-success-fg",
+  success: "bg-status-success-bg text-status-success-fg border-status-success-fg",
+  warning: "bg-status-warning-bg text-status-warning-fg border-status-warning-fg",
+  danger: "bg-status-danger-bg text-status-danger-fg border-status-danger-fg",
+  neutral: "bg-status-info-bg text-status-info-fg border-border-control",
 };
 
 const DOT_STYLES: Record<BadgeVariant, string> = {
-  primary: "bg-blue-600",
-  teal: "bg-teal-600",
-  success: "bg-green-600",
-  warning: "bg-amber-500",
-  danger: "bg-red-600",
-  neutral: "bg-slate-500",
+  primary: "bg-brand",
+  teal: "bg-status-success-fg",
+  success: "bg-status-success-fg",
+  warning: "bg-status-warning-fg",
+  danger: "bg-status-danger-fg",
+  neutral: "bg-status-info-fg",
 };
 
 export default function Badge({
@@ -45,7 +45,7 @@ export default function Badge({
     <span
       className={[
         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5",
-        "text-xs font-medium whitespace-nowrap",
+        "text-caption font-medium whitespace-normal",
         BADGE_STYLES[variant],
         className,
       ]
@@ -54,7 +54,7 @@ export default function Badge({
     >
       {dot && (
         <span
-          className={`h-1.5 w-1.5 rounded-full ${DOT_STYLES[variant]}`}
+          className={`h-2 w-2 shrink-0 rounded-full ${DOT_STYLES[variant]}`}
           aria-hidden="true"
         />
       )}

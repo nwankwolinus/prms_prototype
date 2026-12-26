@@ -82,32 +82,45 @@ async function openVerificationConnection(
   return { connection, models: cloneModels(connection) };
 }
 
-test("demo reset removes visitor records, restores fixture counts, and preserves indexes", {
-  skip:
-    !process.env.MONGODB_DEMO_TEST_URI ||
-    process.env.MONGODB_DEMO_TEST_APPROVED !== "true",
-}, async () => {
+test("demo reset removes visitor records, restores fixture counts, and preserves indexes", async () => {
   const testUri = process.env.MONGODB_DEMO_TEST_URI;
   if (!testUri) throw new Error("MONGODB_DEMO_TEST_URI is required.");
   const applicationUri = process.env.MONGODB_URI;
+  const runtimeDemoUri = process.env.DEMO_MONGODB_URI;
+  if (process.env.MONGODB_DEMO_TEST_APPROVED !== "true") {
+    throw new Error("MONGODB_DEMO_TEST_APPROVED=true is required for the disposable reset integration test.");
+  }
   if (!applicationUri || testUri === applicationUri) {
     throw new Error("MONGODB_DEMO_TEST_URI must differ from MONGODB_URI.");
+  }
+  if (!runtimeDemoUri || testUri === runtimeDemoUri) {
+    throw new Error("MONGODB_DEMO_TEST_URI must differ from the configured DEMO_MONGODB_URI.");
   }
   assert.equal(mongoDatabaseName(testUri), TEST_DATABASE_NAME);
   assert.notEqual(mongoDatabaseName(testUri), "prms_demo");
   assert.notEqual(mongoDatabaseName(applicationUri), TEST_DATABASE_NAME);
+  assert.equal(mongoDatabaseName(runtimeDemoUri), "prms_demo");
+  assert.notEqual(mongoDatabaseName(runtimeDemoUri), TEST_DATABASE_NAME);
 
-  const previousEnvironment = {
-    demoMode: process.env.DEMO_MODE,
-    demoUri: process.env.DEMO_MONGODB_URI,
-  };
+  const previousDemoMode = process.env.DEMO_MODE;
   process.env.DEMO_MODE = "true";
-  process.env.DEMO_MONGODB_URI = testUri;
 
   let verificationConnection: Connection | null = null;
   let coordinationConnection: Connection | null = null;
+  let disposableDatabaseVerified = false;
   const pendingWriterTokens: string[] = [];
   try {
+    let preflight: { connection: Connection; models: VerificationModels };
+    try {
+      preflight = await openVerificationConnection(testUri);
+    } catch {
+      throw new Error(
+        "Could not verify connectivity to the approved disposable reset database; refusing to run the destructive integration test."
+      );
+    }
+    disposableDatabaseVerified = true;
+    await preflight.connection.close();
+
     const first = await resetDemoDatabase(testUri, true);
     assert.equal(first.after.users, 5);
     assert.equal(first.after.patients, 30);
@@ -250,54 +263,57 @@ test("demo reset removes visitor records, restores fixture counts, and preserves
       firstUserIds
     );
   } finally {
-    if (verificationConnection && verificationConnection.readyState !== 0) {
-      await verificationConnection.close();
-    }
-    if (coordinationConnection && coordinationConnection.readyState !== 0) {
-      if (coordinationConnection.db) {
-        const coordinationStore = new MongoRateLimitStore(
-          coordinationConnection.db as RateLimitDatabase
-        );
-        for (const token of pendingWriterTokens) {
-          await coordinationStore.releaseDemoWritePermit(token);
+    try {
+      if (verificationConnection && verificationConnection.readyState !== 0) {
+        await verificationConnection.close();
+      }
+      if (coordinationConnection && coordinationConnection.readyState !== 0) {
+        if (coordinationConnection.db) {
+          const coordinationStore = new MongoRateLimitStore(
+            coordinationConnection.db as RateLimitDatabase
+          );
+          for (const token of pendingWriterTokens) {
+            await coordinationStore.releaseDemoWritePermit(token);
+          }
+        }
+        await coordinationConnection.close();
+      }
+
+      if (disposableDatabaseVerified) {
+        let cleanupConnection: Connection | null = null;
+        try {
+          cleanupConnection = mongoose.createConnection();
+          await cleanupConnection.openUri(testUri, { bufferCommands: false });
+          const cleanupModels = cloneModels(cleanupConnection);
+          const applicationModels = Object.values(cleanupModels);
+          await Promise.all(applicationModels.map((model) => model.deleteMany({}).exec()));
+          assert.deepEqual(
+            await Promise.all(applicationModels.map((model) => model.countDocuments({}))),
+            applicationModels.map(() => 0)
+          );
+          assert.ok(cleanupConnection.db);
+          const gate = await cleanupConnection.db
+            .collection<{ _id: string; ownerToken?: string; expiresAt?: Date }>(
+              "prms_demo_write_coordination"
+            )
+            .findOne({ _id: "demo-write-gate" });
+          assert.equal(gate?.ownerToken, undefined);
+          assert.equal(gate?.expiresAt, undefined);
+          assert.equal(
+            await cleanupConnection.db
+              .collection<{ _id: string }>("prms_demo_writer_permits")
+              .countDocuments({}),
+            0
+          );
+        } finally {
+          if (cleanupConnection && cleanupConnection.readyState !== 0) {
+            await cleanupConnection.close();
+          }
         }
       }
-      await coordinationConnection.close();
-    }
-
-    let cleanupConnection: Connection | null = null;
-    try {
-      cleanupConnection = mongoose.createConnection();
-      await cleanupConnection.openUri(testUri, { bufferCommands: false });
-      const cleanupModels = cloneModels(cleanupConnection);
-      const applicationModels = Object.values(cleanupModels);
-      await Promise.all(applicationModels.map((model) => model.deleteMany({}).exec()));
-      assert.deepEqual(
-        await Promise.all(applicationModels.map((model) => model.countDocuments({}))),
-        applicationModels.map(() => 0)
-      );
-      assert.ok(cleanupConnection.db);
-      const gate = await cleanupConnection.db
-        .collection<{ _id: string; ownerToken?: string; expiresAt?: Date }>(
-          "prms_demo_write_coordination"
-        )
-        .findOne({ _id: "demo-write-gate" });
-      assert.equal(gate?.ownerToken, undefined);
-      assert.equal(gate?.expiresAt, undefined);
-      assert.equal(
-        await cleanupConnection.db
-          .collection<{ _id: string }>("prms_demo_writer_permits")
-          .countDocuments({}),
-        0
-      );
     } finally {
-      if (cleanupConnection && cleanupConnection.readyState !== 0) {
-        await cleanupConnection.close();
-      }
-      if (previousEnvironment.demoMode === undefined) delete process.env.DEMO_MODE;
-      else process.env.DEMO_MODE = previousEnvironment.demoMode;
-      if (previousEnvironment.demoUri === undefined) delete process.env.DEMO_MONGODB_URI;
-      else process.env.DEMO_MONGODB_URI = previousEnvironment.demoUri;
+      if (previousDemoMode === undefined) delete process.env.DEMO_MODE;
+      else process.env.DEMO_MODE = previousDemoMode;
     }
   }
 });

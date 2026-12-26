@@ -5,7 +5,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { ScreenshotFrame } from "@/components/landing/ScreenshotFrame";
-import { LANDING_SCREENSHOTS } from "@/lib/landingConfig";
+import { isScreenshotSlotVisible, LANDING_SCREENSHOTS } from "@/lib/landingConfig";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -19,20 +19,24 @@ const steps = [
   { time: "17:00", role: "Administrator", action: "Reviews the management report.", shot: "dashboard", label: "Management report" },
 ];
 
-export function PatientDay({ screenshotAvailability }: { screenshotAvailability: Record<string, boolean> }) {
+export function PatientDay({ screenshotAvailability, isProduction = process.env.NODE_ENV === "production" }: { screenshotAvailability: Record<string, boolean>; isProduction?: boolean }) {
   const root = useRef<HTMLElement>(null);
+  const firstAvailableStepIndex = steps.findIndex((step) =>
+    isScreenshotSlotVisible(screenshotAvailability[step.shot] ?? false, isProduction)
+  );
+  const hasScreenshotColumn = firstAvailableStepIndex !== -1;
   useGSAP(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const frames = gsap.utils.toArray<HTMLElement>("[data-day-frame]");
     if (reduced || frames.length < 2) return;
     frames.slice(1).forEach((frame) => { frame.hidden = true; });
-    frames.forEach((frame, index) => {
+    steps.forEach((_, index) => {
       ScrollTrigger.create({
         trigger: `[data-day-step="${index}"]`,
         start: "top center",
         end: "bottom center",
-        onEnter: () => frames.forEach((item, itemIndex) => { item.hidden = itemIndex !== index; }),
-        onEnterBack: () => frames.forEach((item, itemIndex) => { item.hidden = itemIndex !== index; }),
+        onEnter: () => frames.forEach((item) => { item.hidden = Number(item.dataset.dayFrame) !== index; }),
+        onEnterBack: () => frames.forEach((item) => { item.hidden = Number(item.dataset.dayFrame) !== index; }),
       });
     });
   }, { scope: root });
@@ -44,7 +48,7 @@ export function PatientDay({ screenshotAvailability }: { screenshotAvailability:
         <h2 id="patient-day-title">One patient, one day.</h2>
         <p>A sample day. Demo data, not a real patient.</p>
       </div>
-      <div className="day-layout">
+      <div className={`day-layout${hasScreenshotColumn ? "" : " day-layout-text-only"}`}>
         <ol className="day-timeline">
           {steps.map((step, index) => (
             <li key={step.time} data-day-step={index} className="day-step">
@@ -53,13 +57,17 @@ export function PatientDay({ screenshotAvailability }: { screenshotAvailability:
             </li>
           ))}
         </ol>
-        <div className="day-pinned" aria-label="Workflow screenshots">
-          {steps.map((step, index) => (
-            <div key={step.time} data-day-frame hidden={index !== 0}>
-              <ScreenshotFrame screenshot={LANDING_SCREENSHOTS.find((item) => item.id === step.shot)!} exists={screenshotAvailability[step.shot] ?? false} label={step.label} />
-            </div>
-          ))}
-        </div>
+        {hasScreenshotColumn && <div className="day-pinned" aria-label="Workflow screenshots">
+          {steps.map((step, index) => {
+            const exists = screenshotAvailability[step.shot] ?? false;
+            if (!isScreenshotSlotVisible(exists, isProduction)) return null;
+            return (
+              <div key={step.time} data-day-frame={index} hidden={index !== firstAvailableStepIndex}>
+                <ScreenshotFrame screenshot={LANDING_SCREENSHOTS.find((item) => item.id === step.shot)!} exists={exists} isProduction={isProduction} label={step.label} />
+              </div>
+            );
+          })}
+        </div>}
       </div>
     </section>
   );

@@ -29,6 +29,17 @@ import { UserRole } from "../types";
 import { AUTH_COOKIE_NAME, PROTECTED_ROUTES } from "../utils/constants";
 import { POST as createAppointmentsRoute } from "../app/api/appointments/route";
 
+setApiRateLimitTestOverrides({
+  getClientIp: () => "198.51.100.12",
+  getVerifiedUserId: async () => null,
+  rateLimit: async (policy) => ({
+    success: true,
+    limit: policy === "authenticatedApi" ? 120 : 300,
+    remaining: 299,
+    reset: Date.now() + 60_000,
+  }),
+});
+
 test.before(() => {
   setApiRateLimitTestOverrides({
     demoResetLocked: async () => false,

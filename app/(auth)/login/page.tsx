@@ -8,6 +8,7 @@
 
 import type { Metadata } from "next";
 import LoginForm from "@/components/forms/LoginForm";
+import Logo from "@/components/ui/Logo";
 import DemoRoleLogin from "@/components/forms/DemoRoleLogin";
 import DemoWarningBanner from "@/components/layout/DemoWarningBanner";
 import { isDemoMode } from "@/lib/demoMode";
@@ -42,49 +43,31 @@ export default function LoginPage() {
   return (
     <>
     {demoMode && <DemoWarningBanner />}
-    <main className="grid min-h-screen bg-slate-50 lg:grid-cols-12">
+    <main className="grid min-h-screen bg-surface-page lg:grid-cols-12">
       {/* Left Brand & Context Panel (Desktop) */}
       <section
         aria-label="System overview"
-        className="relative hidden flex-col justify-between bg-slate-900 px-12 py-12 text-white lg:col-span-5 lg:flex xl:px-16"
+        className="relative hidden flex-col justify-between bg-surface-subtle px-12 py-12 text-text-primary lg:col-span-5 lg:flex xl:px-16"
       >
         <div>
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 shadow-sm">
-              <svg
-                className="h-5 w-5 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2.25}
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-            </div>
+            <Logo />
             <div>
-              <p className="text-base font-semibold tracking-tight text-white">
-                PRMS
-              </p>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-text-muted">
                 Patient Record Management System
               </p>
             </div>
           </div>
 
           <div className="mt-14 max-w-md">
-            <span className="inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-3 py-1 text-xs font-medium text-teal-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-teal-400" />
+            <span className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface-sage px-3 py-1 text-xs font-medium text-status-success-fg">
+              <span className="h-1.5 w-1.5 rounded-full bg-status-success-fg" />
               Clinical Operations Portal
             </span>
-            <h1 className="mt-4 text-3xl font-semibold tracking-tight text-white">
+            <h1 className="mt-4 text-3xl font-semibold tracking-tight text-text-primary">
               Reliable patient record management for modern care teams.
             </h1>
-            <p className="mt-3 text-sm leading-relaxed text-slate-300">
+            <p className="mt-3 text-sm leading-relaxed text-text-secondary">
               Centralise patient registration, record retrieval, and
               administrative reporting in a secure, role-aware workspace.
             </p>
@@ -93,7 +76,7 @@ export default function LoginPage() {
           <ul className="mt-10 max-w-md space-y-5">
             {CLINICAL_CAPABILITIES.map((item) => (
               <li key={item.title} className="flex items-start gap-3.5">
-                <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-blue-600/20 text-blue-400">
+                <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-raised text-brand">
                   <svg
                     className="h-4 w-4"
                     fill="none"
@@ -110,8 +93,8 @@ export default function LoginPage() {
                   </svg>
                 </div>
                 <div>
-                  <p className="text-sm font-medium text-white">{item.title}</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
+                  <p className="text-sm font-medium text-text-primary">{item.title}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-text-muted">
                     {item.description}
                   </p>
                 </div>
@@ -120,8 +103,8 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <div className="border-t border-slate-800 pt-6">
-          <p className="text-xs text-slate-400">
+        <div className="border-t border-border-subtle pt-6">
+          <p className="text-xs text-text-muted">
             Prototype environment using synthetic patient records for evaluation
             and demonstration. No real clinical or production patient data is
             stored.
@@ -134,36 +117,21 @@ export default function LoginPage() {
         <div className="animate-fade-in-up w-full max-w-md">
           {/* Mobile / Tablet Compact Brand Header */}
           <div className="mb-8 text-center lg:hidden">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-blue-700 shadow-sm">
-              <svg
-                className="h-6 w-6 text-white"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2.25}
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 4v16m8-8H4"
-                />
-              </svg>
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
+            <Logo className="justify-center" />
+            <h1 className="text-2xl font-semibold tracking-tight text-text-primary">
               Patient Record Management System
             </h1>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-text-muted">
               Clinical Operations Portal
             </p>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm sm:p-10">
+          <div className="rounded-2xl border border-border-subtle bg-surface-raised p-5 shadow-sm sm:p-10">
             <div className="mb-7">
-              <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+              <h2 className="text-xl font-semibold tracking-tight text-text-primary">
                 Sign in to your account
               </h2>
-              <p className="mt-1.5 text-sm text-slate-500">
+              <p className="mt-1.5 text-sm text-text-muted">
                 Enter your authorised staff credentials to continue.
               </p>
             </div>
@@ -172,7 +140,7 @@ export default function LoginPage() {
             {demoMode && <DemoRoleLogin />}
           </div>
 
-          <p className="mt-6 text-center text-xs text-slate-500">
+          <p className="mt-6 text-center text-xs text-text-muted">
             Protected by HttpOnly JWT session authentication. Synthetic
             prototype data only.
           </p>
