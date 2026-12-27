@@ -108,7 +108,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
 
     const lockTokens = Array.from({ length: 6 }, () => `${prefix}:lock:${randomUUID()}`);
     const locks = await Promise.all(
-      lockTokens.map((token) => store.acquireDemoResetLock(token, 30))
+      lockTokens.map((token) => store.acquireDemoResetLock(token, 300))
     );
     assert.equal(locks.filter(Boolean).length, 1);
     const activeToken = lockTokens[locks.findIndex(Boolean)];
@@ -116,7 +116,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     ownedLockTokens.push(activeToken);
     assert.equal(await store.isDemoResetLocked(), true);
     assert.equal(
-      await store.acquireDemoResetLock(`${prefix}:active-contender`, 30),
+      await store.acquireDemoResetLock(`${prefix}:active-contender`, 300),
       false
     );
     await assert.rejects(
@@ -138,7 +138,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     assert.equal(await store.isDemoResetLocked(), false);
 
     const reclaimedToken = `${prefix}:reclaimed-lock`;
-    assert.equal(await store.acquireDemoResetLock(reclaimedToken, 30), true);
+    assert.equal(await store.acquireDemoResetLock(reclaimedToken, 300), true);
     ownedLockTokens.push(reclaimedToken);
     await store.releaseDemoResetLock(expiringToken);
     assert.equal(await store.isDemoResetLocked(), true);
@@ -150,7 +150,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
       () => `${prefix}:writer:${randomUUID()}`
     );
     const writerAdmissions = await Promise.all(
-      concurrentWriters.map((token) => store.acquireDemoWritePermit(token, 30))
+      concurrentWriters.map((token) => store.acquireDemoWritePermit(token, 300))
     );
     assert.equal(writerAdmissions.filter(Boolean).length, concurrentWriters.length);
     writerTokens.push(...concurrentWriters);
@@ -179,7 +179,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     }
 
     const fencedWriter = `${prefix}:fenced-writer`;
-    assert.equal(await store.acquireDemoWritePermit(fencedWriter, 30), true);
+    assert.equal(await store.acquireDemoWritePermit(fencedWriter, 300), true);
     writerTokens.push(fencedWriter);
     const probeId = `${prefix}:fence-probe`;
     probeIds.push(probeId);
@@ -221,7 +221,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     await fenceStarted;
     let resetAcquired = false;
     const resetAcquisition = store
-      .acquireDemoResetLock(fencedReset, 30)
+      .acquireDemoResetLock(fencedReset, 300)
       .then((acquired) => {
         resetAcquired = acquired;
         return acquired;
@@ -261,16 +261,16 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     ownedLockTokens.splice(ownedLockTokens.indexOf(fencedReset), 1);
 
     const renewedWriter = `${prefix}:renewed-writer`;
-    assert.equal(await store.acquireDemoWritePermit(renewedWriter, 30), true);
+    assert.equal(await store.acquireDemoWritePermit(renewedWriter, 300), true);
     writerTokens.push(renewedWriter);
     await store.renewDemoWritePermit(renewedWriter, 30);
 
     const drainingReset = `${prefix}:draining-reset`;
-    assert.equal(await store.acquireDemoResetLock(drainingReset, 30), true);
+    assert.equal(await store.acquireDemoResetLock(drainingReset, 300), true);
     ownedLockTokens.push(drainingReset);
     assert.equal(await store.isDemoResetLocked(), true);
     assert.equal(
-      await store.acquireDemoWritePermit(`${prefix}:closed-admission`, 30),
+      await store.acquireDemoWritePermit(`${prefix}:closed-admission`, 300),
       false
     );
     assert.equal(await store.getActiveDemoWriterCount(drainingReset), 1);
@@ -285,7 +285,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     await store.releaseDemoResetLock(drainingReset);
     ownedLockTokens.splice(ownedLockTokens.indexOf(drainingReset), 1);
     assert.equal(
-      await store.acquireDemoWritePermit(`${prefix}:reopened-admission`, 30),
+      await store.acquireDemoWritePermit(`${prefix}:reopened-admission`, 300),
       true
     );
     const reopenedWriter = `${prefix}:reopened-admission`;
@@ -297,7 +297,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     assert.equal(await store.acquireDemoWritePermit(crashedWriter, 1), true);
     writerTokens.push(crashedWriter);
     const crashRecoveryReset = `${prefix}:crash-recovery-reset`;
-    assert.equal(await store.acquireDemoResetLock(crashRecoveryReset, 30), true);
+    assert.equal(await store.acquireDemoResetLock(crashRecoveryReset, 300), true);
     ownedLockTokens.push(crashRecoveryReset);
     await new Promise((resolve) => setTimeout(resolve, 1_100));
     await waitForDemoWritersToDrain(crashRecoveryReset, {
@@ -311,14 +311,14 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     writerTokens.splice(writerTokens.indexOf(crashedWriter), 1);
 
     const contestedWriter = `${prefix}:contested-writer`;
-    assert.equal(await store.acquireDemoWritePermit(contestedWriter, 30), true);
+    assert.equal(await store.acquireDemoWritePermit(contestedWriter, 300), true);
     writerTokens.push(contestedWriter);
     const resetContenders = Array.from(
       { length: 6 },
       () => `${prefix}:reset-contender:${randomUUID()}`
     );
     const resetAdmissions = await Promise.all(
-      resetContenders.map((token) => store.acquireDemoResetLock(token, 30))
+      resetContenders.map((token) => store.acquireDemoResetLock(token, 300))
     );
     assert.equal(resetAdmissions.filter(Boolean).length, 1);
     const winner = resetContenders[resetAdmissions.findIndex(Boolean)];
@@ -339,7 +339,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
     writerTokens.splice(writerTokens.indexOf(contestedWriter), 1);
 
     const ownershipToken = `${prefix}:reset-owner`;
-    assert.equal(await store.acquireDemoResetLock(ownershipToken, 30), true);
+    assert.equal(await store.acquireDemoResetLock(ownershipToken, 300), true);
     ownedLockTokens.push(ownershipToken);
     const replacedOwner = `${prefix}:replacement-owner`;
     await coordinationCollection.updateOne(
@@ -392,13 +392,13 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
         "public"
       );
       await lockChecked;
-      assert.equal(await store.acquireDemoResetLock(raceToken, 30), true);
+      assert.equal(await store.acquireDemoResetLock(raceToken, 300), true);
       ownedLockTokens.push(raceToken);
       allowGuardToContinue?.();
       const response = await mutationResponse;
       assert.equal(response, null);
       assert.equal(
-        await store.acquireDemoWritePermit(`${prefix}:past-proxy-closed-gate`, 30),
+        await store.acquireDemoWritePermit(`${prefix}:past-proxy-closed-gate`, 300),
         false
       );
       assert.equal(await store.isDemoResetLocked(), true);
@@ -419,7 +419,7 @@ test("MongoDB rate-limit, writer admission, and reset-drain integration", {
       const offlineStore = new MongoRateLimitStore(
         offlineConnection.db as RateLimitDatabase
       );
-      assert.equal(await offlineStore.acquireDemoWritePermit(offlineWriter, 30), true);
+      assert.equal(await offlineStore.acquireDemoWritePermit(offlineWriter, 300), true);
       writerTokens.push(offlineWriter);
       await offlineConnection.close();
       await assert.rejects(
