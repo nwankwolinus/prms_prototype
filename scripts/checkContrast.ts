@@ -36,6 +36,17 @@ const semanticPairs: Pair[] = [
   { name: "control edge on ivory", foreground: token.border, background: token.ivory, minimum: 3 },
   { name: "focus ring on white", foreground: token.brand, background: token.white, minimum: 3 },
   { name: "focus ring on tinted surface", foreground: token.brand, background: token.peach, minimum: 3 },
+  { name: "administrator accent on role tint", foreground: "#292522", background: "#f2eee9", minimum: 3 },
+  { name: "doctor accent on role tint", foreground: "#4f6c54", background: "#eef3ec", minimum: 3 },
+  { name: "receptionist accent on role tint", foreground: "#d97757", background: "#fffaf6", minimum: 3 },
+  { name: "pharmacist accent on role tint", foreground: "#c4512d", background: "#fbe2d6", minimum: 3 },
+  { name: "laboratory technician accent on role tint", foreground: "#9f2d27", background: "#f8e8e5", minimum: 3 },
+  ...["#f2eee9", "#eef3ec", "#fffaf6", "#fbe2d6", "#f8e8e5"].map((background, index) => ({
+    name: `${["administrator", "doctor", "receptionist", "pharmacist", "laboratory technician"][index]} text on role tint`,
+    foreground: token.charcoal,
+    background,
+    minimum: 4.5,
+  })),
 ];
 
 const warmRed = ["#fff0e7", "#fbe2d6", "#746c66", "#746c66", "#d97757", "#9f2d27", "#a83f22", "#90341e", "#572c24", "#382923", "#292522"];

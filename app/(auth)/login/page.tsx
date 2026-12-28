@@ -40,9 +40,25 @@ const CLINICAL_CAPABILITIES = [
 
 export default function LoginPage() {
   const demoMode = isDemoMode();
+  if (demoMode) {
+    return (
+      <>
+        <DemoWarningBanner />
+        <main className="flex min-h-[calc(100vh-3rem)] flex-col items-center justify-center bg-surface-page px-4 py-10">
+          <div className="w-full max-w-2xl">
+            <Logo className="mb-8 justify-center" />
+            <section className="rounded-2xl border border-border-subtle bg-surface-raised p-5 shadow-sm sm:p-9">
+              <h1 className="text-center text-2xl font-semibold tracking-tight text-text-primary">Explore PRMS as a role</h1>
+              <p className="mx-auto mt-2 max-w-lg text-center text-sm leading-relaxed text-text-secondary">Pick a role to sign in instantly. Sample data only. The demo resets regularly.</p>
+              <DemoRoleLogin />
+            </section>
+          </div>
+        </main>
+      </>
+    );
+  }
   return (
     <>
-    {demoMode && <DemoWarningBanner />}
     <main className="grid min-h-screen bg-surface-page lg:grid-cols-12">
       {/* Left Brand & Context Panel (Desktop) */}
       <section
@@ -137,7 +153,6 @@ export default function LoginPage() {
             </div>
 
             <LoginForm />
-            {demoMode && <DemoRoleLogin />}
           </div>
 
           <p className="mt-6 text-center text-xs text-text-muted">

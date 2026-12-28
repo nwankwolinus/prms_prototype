@@ -1,6 +1,51 @@
 /* app/globals.css */
 @import "tailwindcss";
 
+@keyframes demo-role-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.demo-role-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.demo-role-card {
+  --role-accent: var(--role-accent-administrator);
+  --role-tint: #f2eee9;
+  position: relative; display: flex; min-height: 56px; min-width: 0; align-items: center; gap: 0.75rem;
+  overflow-wrap: anywhere; border: 1px solid var(--color-border-subtle); border-left: 4px solid var(--role-accent);
+  border-radius: var(--radius-container); background: var(--role-tint); padding: 0.75rem 0.875rem;
+  color: var(--color-text-primary); text-align: left; box-shadow: var(--shadow-none); cursor: pointer;
+  animation: demo-role-enter 240ms ease-out both; animation-delay: calc(var(--role-index, 0) * 40ms);
+  transition: transform 180ms ease-out, box-shadow 180ms ease-out, background-color 180ms ease-out;
+}
+.demo-role-card:nth-child(1) { --role-index: 0; }
+.demo-role-card:nth-child(2) { --role-index: 1; }
+.demo-role-card:nth-child(3) { --role-index: 2; }
+.demo-role-card:nth-child(4) { --role-index: 3; }
+.demo-role-card:nth-child(5) { --role-index: 4; }
+.demo-role-doctor { --role-accent: var(--role-accent-doctor); --role-tint: #eef3ec; }
+.demo-role-receptionist { --role-accent: var(--role-accent-receptionist); --role-tint: #fffaf6; }
+.demo-role-pharmacist { --role-accent: var(--role-accent-pharmacist); --role-tint: #fbe2d6; }
+.demo-role-laboratory-technician { --role-accent: var(--role-accent-laboratory-technician); --role-tint: #f8e8e5; }
+.demo-role-administrator { --role-accent: var(--role-accent-administrator); --role-tint: #f2eee9; }
+.demo-role-card:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-popover); }
+.demo-role-card:active:not(:disabled) { transform: scale(0.98); }
+.demo-role-card:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 3px; }
+.demo-role-card:disabled { cursor: wait; }
+.demo-role-icon { display: grid; width: 2.5rem; height: 2.5rem; flex: 0 0 auto; place-items: center; color: var(--role-accent); }
+.demo-role-icon svg { width: 1.75rem; height: 1.75rem; }
+.demo-role-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 0.125rem; }
+.demo-role-label { font-size: 0.9375rem; font-weight: 650; line-height: 1.25rem; }
+.demo-role-description { color: var(--color-text-secondary); font-size: 0.75rem; line-height: 1rem; }
+.demo-role-arrow { width: 1.125rem; height: 1.125rem; flex: 0 0 auto; color: var(--role-accent); transition: transform 180ms ease-out; }
+.demo-role-card:hover:not(:disabled) .demo-role-arrow { transform: translateX(4px); }
+.demo-role-spinner { width: 1.5rem; height: 1.5rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: demo-role-spin 700ms linear infinite; }
+@keyframes demo-role-spin { to { transform: rotate(360deg); } }
+@media (min-width: 640px) { .demo-role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .demo-role-card-last { grid-column: span 2; } }
+@media (prefers-reduced-motion: reduce) {
+  .demo-role-card, .demo-role-arrow, .demo-role-spinner { animation: none; transition: none; }
+  .demo-role-card:hover:not(:disabled), .demo-role-card:active:not(:disabled), .demo-role-card:hover:not(:disabled) .demo-role-arrow { transform: none; }
+}
+
 @theme {
   --font-sans: var(--font-inter), Arial, sans-serif;
   --font-heading: var(--font-urbanist), var(--font-inter), Arial, sans-serif;

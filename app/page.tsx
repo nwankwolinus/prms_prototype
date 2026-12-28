@@ -11,6 +11,8 @@ import { FloatingContact } from "@/components/landing/FloatingContact";
 import { DEMO_ENTRY_URL, getDemoLinkAttributes, PHOTOGRAPHER_CREDIT } from "@/lib/landingConfig";
 import { LANDING_SCREENSHOTS } from "@/lib/landingConfig";
 import { getLandingScreenshotAvailability } from "@/lib/landingAssets";
+import { isDemoMode } from "@/lib/demoMode";
+import { redirect } from "next/navigation";
 
 export const metadata: Metadata = {
   title: "PRMS | Connected hospital care",
@@ -23,7 +25,10 @@ export const metadata: Metadata = {
   },
 };
 
+export const dynamic = "force-dynamic";
+
 export default function LandingPage() {
+  if (isDemoMode()) redirect("/login");
   const screenshotAvailability = getLandingScreenshotAvailability();
   const isProduction = process.env.NODE_ENV === "production";
   const demoLinkAttributes = getDemoLinkAttributes();
